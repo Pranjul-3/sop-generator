@@ -1,0 +1,60 @@
+services:
+  # PostgreSQL with two separate databases:
+  #   sopgen   - the app's saved SOPs (tables created by the backend with Flyway)
+  #   keycloak - Keycloak's users, roles and sessions (own login; created by docker/postgres/init)
+  # Reachable only from this computer (127.0.0.1).
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-sopgen}
+      POSTGRES_USER: ${DB_USER:-sopgen}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sopgen-local}
+      # Used by the init script to create Keycloak's database login.
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?Set KC_DB_PASSWORD in .env (dev.sh / dev.ps1 add it)}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5442}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-sopgen} -d ${DB_NAME:-sopgen}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Converts DOCX to PDF (LibreOffice). Needed only for PDF export.
+  gotenberg:
+    build: ./docker/gotenberg
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  # Login server. Admin console: http://localhost:8180 (admin user from .env).
+  # Only users added here can sign in, so the user list is the allow-list.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin-change-me}
+      KC_HEALTH_ENABLED: "true"
+      # Users, roles and sessions live in PostgreSQL (database "keycloak"), not the built-in dev database.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?Set KC_DB_PASSWORD in .env (dev.sh / dev.ps1 add it)}
+      # Secret of the backend's user-management account (filled into the realm file on import).
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_ADMIN_CLIENT_SECRET in .env}
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./docker/keycloak/sop-generator-realm.json:/opt/keycloak/data/import/sop-generator-realm.json:ro
+      - ./docker/keycloak/themes/sop:/opt/keycloak/themes/sop:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

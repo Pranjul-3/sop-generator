@@ -1,0 +1,134 @@
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: sop-generator-api
+  # Saved SOPs (PostgreSQL from docker-compose). Flyway creates the tables on startup.
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:${DB_PORT:5442}/${DB_NAME:sopgen}}
+    username: ${DB_USER:sopgen}
+    password: ${DB_PASSWORD:sopgen-local}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=24h
+  servlet:
+    multipart:
+      max-request-size: 5MB
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keycloak realm now. For Microsoft Entra ID later: https://login.microsoftonline.com/<tenant-id>/v2.0
+          issuer-uri: ${AUTH_ISSUER_URI:http://localhost:8180/realms/sop-generator}
+          audiences: ${AUTH_AUDIENCE:sop-api}
+
+# ---------------------------------------------------------------------------
+# Login. Every /api call needs a valid token with one of the allowed roles.
+# ---------------------------------------------------------------------------
+security:
+  enabled: ${AUTH_ENABLED:true}
+  # Where roles are in the token: Keycloak = realm_access.roles, Entra ID = roles
+  roles-claim: ${AUTH_ROLES_CLAIM:realm_access.roles}
+  allowed-roles: ${AUTH_ALLOWED_ROLES:sop-author,sop-admin}
+  admin-role: sop-admin
+  swagger-client-id: ${AUTH_SWAGGER_CLIENT_ID:sop-web}
+
+# In-app Users page (admins only). The backend manages Keycloak users with its own service account.
+users:
+  keycloak-url: ${KEYCLOAK_URL:http://localhost:8180}
+  realm: ${KEYCLOAK_REALM:sop-generator}
+  client-id: ${KEYCLOAK_ADMIN_CLIENT_ID:sop-api-admin}
+  client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET:}
+  # Emails outside this domain are marked "External" in the Users page.
+  internal-domain: ${INTERNAL_EMAIL_DOMAIN:malomatia.com}
+  author-role: sop-author
+  admin-role: sop-admin
+  timeout: PT15S
+
+# ---------------------------------------------------------------------------
+# AI provider. Switch with AI_PROVIDER:
+#   claude-cli        -> local development only, uses your Claude subscription login
+#   openai-compatible -> free services (Google Gemini free tier, Ollama, Groq, GitHub Models)
+#   anthropic-api     -> production, needs ANTHROPIC_API_KEY
+# ---------------------------------------------------------------------------
+ai:
+  provider: ${AI_PROVIDER:claude-cli}
+  timeout: ${AI_TIMEOUT:PT5M}
+  claude-cli:
+    executable: ${CLAUDE_CLI_PATH:claude}
+    model: ${CLAUDE_CLI_MODEL:sonnet}
+  anthropic:
+    api-key: ${ANTHROPIC_API_KEY:}
+    base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
+    api-version: 2023-06-01
+    model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
+    max-tokens: 16000
+  openai-compatible:
+    # Google Gemini (free tier): https://generativelanguage.googleapis.com/v1beta/openai
+    # Ollama (local):           http://localhost:11434/v1
+    # Groq:                     https://api.groq.com/openai/v1
+    base-url: ${OPENAI_COMPAT_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+    api-key: ${OPENAI_COMPAT_API_KEY:}
+    model: ${OPENAI_COMPAT_MODEL:gemini-3.5-flash}
+    # Tried in order when the main model is busy. Comma-separated in the env variable.
+    fallback-models: ${OPENAI_COMPAT_FALLBACK_MODELS:gemini-flash-latest,gemini-flash-lite-latest}
+    max-tokens: ${OPENAI_COMPAT_MAX_TOKENS:16000}
+    json-mode: ${OPENAI_COMPAT_JSON_MODE:true}
+    # Retries when a free service is busy (HTTP 503) or rate-limited (HTTP 429).
+    max-retries: ${OPENAI_COMPAT_MAX_RETRIES:3}
+
+learn:
+  mcp-url: ${LEARN_MCP_URL:https://learn.microsoft.com/api/mcp}
+  timeout: PT60S
+  # Lower these for free AI services with small limits (for example Groq: 2 and 8000).
+  max-sources: ${LEARN_MAX_SOURCES:4}
+  max-chars-per-source: ${LEARN_MAX_CHARS_PER_SOURCE:40000}
+  excluded-url-fragments:
+    - /answers/
+    - /shows/
+
+export:
+  template: classpath:templates/sop-template.docx
+  gotenberg-url: ${GOTENBERG_URL:http://localhost:3000}
+  timeout: PT90S
+  standard-references:
+    - malomatia - SOP Process_v0.4_2012201801
+    - malomatia - SOP Acknowledgement Form_v0.2_1911201801
+    - malomatia - SOP Work Instructions cum Checklist_v0.2_1911201801
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    oauth:
+      client-id: ${security.swagger-client-id}
+      use-pkce-with-authorization-code-grant: true
+      scopes: openid
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.sopgenerator: ${LOG_LEVEL:INFO}
+
+# Log files (see logback-spring.xml): one file per day, older days compressed and deleted.
+app-logging:
+  dir: ${LOG_DIR:logs}
+  max-days: ${LOG_MAX_DAYS:14}
+  max-file-size: ${LOG_MAX_FILE_SIZE:20MB}
+  total-size-cap: ${LOG_TOTAL_SIZE_CAP:1GB}
