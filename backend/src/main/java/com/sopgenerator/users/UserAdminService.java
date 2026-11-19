@@ -2,8 +2,10 @@ package com.sopgenerator.users;
 
 import com.sopgenerator.common.AppException;
 import com.sopgenerator.common.ErrorCode;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,10 +21,13 @@ public class UserAdminService {
     private final UsersProperties properties;
     private final TemporaryPasswordGenerator passwordGenerator;
     private final TemporaryPasswordVault vault;
+    private final ApproverRegistry approvers;
 
     public UserAdminService(UserDirectory directory, UsersProperties properties,
-                            TemporaryPasswordGenerator passwordGenerator, TemporaryPasswordVault vault) {
+                            TemporaryPasswordGenerator passwordGenerator, TemporaryPasswordVault vault,
+                            ApproverRegistry approvers) {
         this.directory = directory;
+        this.approvers = approvers;
         this.properties = properties;
         this.passwordGenerator = passwordGenerator;
         this.vault = vault;
@@ -35,25 +40,56 @@ public class UserAdminService {
     public UserPage findUsers(String search, int page, int size) {
         DirectoryPage result = directory.searchUsers(search, page * size, size);
         Set<String> admins = directory.userIdsWithRole(properties.adminRole());
+        Optional<Approver> approver = approvers.current();
         List<ManagedUser> items = result.users().stream()
-                .map(user -> toManaged(user, admins.contains(user.id())))
+                .map(user -> toManaged(user, roleOf(user.id(), admins, approver), approver))
                 .toList();
-        return new UserPage(items, result.total(), page, size);
+        return new UserPage(items, result.total(), page, size, approver.isPresent());
     }
 
     public CreatedUserResponse addUser(NewUserRequest request, String requestedBy) {
         String email = request.email().strip().toLowerCase(Locale.ROOT);
+        String firstName = request.firstName().strip();
+        String lastName = request.lastName().strip();
+        boolean approver = request.role() == UserRole.APPROVER;
+        if (approver && approvers.current().isPresent()) {
+            throw new AppException(ErrorCode.APPROVER_EXISTS, "Second approver refused: " + email);
+        }
         String password = passwordGenerator.generate();
-        String id = directory.createUser(email, request.firstName().strip(), request.lastName().strip(), password);
-        List<String> roles = request.admin()
-                ? List.of(properties.authorRole(), properties.adminRole())
-                : List.of(properties.authorRole());
-        directory.assignRoles(id, roles);
+        String id = directory.createUser(email, firstName, lastName, password);
+        Optional<Approver> registered = Optional.empty();
+        try {
+            if (approver) {
+                Approver profile = new Approver(id, email, firstName + " " + lastName, request.designation().strip());
+                approvers.register(profile);
+                registered = Optional.of(profile);
+            }
+            directory.assignRoles(id, rolesFor(request.role()));
+        } catch (RuntimeException ex) {
+            // Do not leave a half-created account behind (e.g. a second approver created at the same moment).
+            registered.ifPresent(profile -> approvers.remove(profile.userId()));
+            directory.deleteUser(id);
+            throw ex;
+        }
         rememberTemporaryPassword(id, password);
-        log.info("User {} added by {} (admin={})", email, requestedBy, request.admin());
-        DirectoryUser created = new DirectoryUser(id, email, request.firstName().strip(), request.lastName().strip(),
-                true, java.time.Instant.now());
-        return new CreatedUserResponse(toManaged(created, request.admin()), password);
+        log.info("User {} added by {} (role={})", email, requestedBy, request.role());
+        DirectoryUser created = new DirectoryUser(id, email, firstName, lastName, true, Instant.now());
+        return new CreatedUserResponse(toManaged(created, request.role(), registered), password);
+    }
+
+    private List<String> rolesFor(UserRole role) {
+        return switch (role) {
+            case AUTHOR -> List.of(properties.authorRole());
+            case ADMIN -> List.of(properties.authorRole(), properties.adminRole());
+            case APPROVER -> List.of(properties.approverRole());
+        };
+    }
+
+    private static UserRole roleOf(String userId, Set<String> admins, Optional<Approver> approver) {
+        if (approver.filter(a -> a.userId().equals(userId)).isPresent()) {
+            return UserRole.APPROVER;
+        }
+        return admins.contains(userId) ? UserRole.ADMIN : UserRole.AUTHOR;
     }
 
     public void deleteUser(String userId, String requestedById, String requestedBy) {
@@ -61,6 +97,7 @@ public class UserAdminService {
             throw new AppException(ErrorCode.CANNOT_DELETE_SELF, "Self-delete attempt by " + requestedBy);
         }
         directory.deleteUser(userId);
+        approvers.remove(userId);
         log.info("User {} deleted by {}", userId, requestedBy);
     }
 
@@ -99,8 +136,9 @@ public class UserAdminService {
         }
     }
 
-    private ManagedUser toManaged(DirectoryUser user, boolean admin) {
-        return new ManagedUser(user.id(), user.email(), user.firstName(), user.lastName(), admin,
+    private ManagedUser toManaged(DirectoryUser user, UserRole role, Optional<Approver> approver) {
+        String designation = role == UserRole.APPROVER ? approver.map(Approver::designation).orElse(null) : null;
+        return new ManagedUser(user.id(), user.email(), user.firstName(), user.lastName(), role, designation,
                 isExternal(user.email()), user.mustChangePassword(), user.createdAt());
     }
 

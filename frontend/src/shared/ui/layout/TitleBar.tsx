@@ -4,8 +4,9 @@ import { IconButton } from '../button/IconButton';
 import { InfoTip } from '../feedback/InfoTip';
 
 interface TitleBarProps {
-  title: string;
-  subtitle?: string;
+  /** Text, or a node (e.g. TruncatedText) when it may be long. */
+  title: ReactNode;
+  subtitle?: ReactNode;
   /** Help text in an "i" tooltip next to the title (instead of, or as well as, a subtitle). */
   tooltip?: string;
   /** Shows a back arrow before the title. */
@@ -21,12 +22,12 @@ export function TitleBar({ title, subtitle, tooltip, onBack, backLabel = 'Back',
         {onBack && <IconButton icon={ArrowLeft} label={backLabel} onClick={onBack} />}
         <div className="title-bar__text">
           <div className="title-bar__heading">
-            <h1 className="title-bar__title" title={title}>
+            <h1 className="title-bar__title" title={typeof title === 'string' ? title : undefined}>
               {title}
             </h1>
             {tooltip && <InfoTip text={tooltip} placement="bottom" />}
           </div>
-          {subtitle && <p className="title-bar__subtitle">{subtitle}</p>}
+          {subtitle && <div className="title-bar__subtitle">{subtitle}</div>}
         </div>
       </div>
       {actions && <div className="title-bar__actions">{actions}</div>}

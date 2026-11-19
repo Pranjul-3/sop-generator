@@ -36,6 +36,9 @@
 
 .inspector { display: flex; flex-direction: column; height: 100%; min-height: 0; border: 1px solid var(--gray-200); border-radius: var(--radius); background: var(--white); overflow: hidden; }
 .inspector__tabs { flex: none; padding: 10px; border-bottom: 1px solid var(--gray-100); }
+/* Compact tabs so all four fit on one line in the narrow inspector; each takes the width it needs. */
+.inspector__tabs .segmented__item { flex: 1 1 auto; min-width: 0; gap: 4px; padding: 0 6px; font-size: 12px; }
+.inspector__tabs .segmented__badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10.5px; }
 .inspector__body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; animation: fade-in 0.15s ease; }
 
 .outline { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
@@ -73,4 +76,31 @@
   .review__inspector { order: -1; }
   .inspector { height: auto; max-height: 320px; }
   .review__editor { overflow: visible; padding: 0; }
+}
+
+/* SOP list ------------------------------------------------------------------ */
+.sop-list { margin: 0; padding: 0; list-style: none; transition: opacity var(--transition); }
+.sop-list--busy { opacity: 0.6; }
+.sop-row { cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 16px 10px 18px; }
+.sop-row__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sop-row__name { display: flex; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--gray-900); text-align: left; cursor: pointer; }
+.sop-row__name:focus-visible { outline: none; }
+.sop-row:has(.sop-row__name:focus-visible) { outline: 2px solid var(--brand); outline-offset: -2px; }
+.sop-row:hover .sop-row__name { color: var(--brand); }
+/* The hover area hugs the text, so its tooltip appears right above the name. */
+.sop-row__name .tooltip-anchor { display: inline-flex; max-width: 100%; min-width: 0; }
+.sop-row__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; font-size: 12px; color: var(--gray-500); }
+.sop-row__facts > span:first-child { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gray-700); }
+.sop-row__fact { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.sop-row__fact svg { flex: none; color: var(--gray-400); }
+.sop-row__fact .tooltip-anchor { min-width: 0; }
+.sop-row__comments { display: flex; justify-content: flex-end; min-width: 36px; }
+.sop-row__count { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--gray-100); font-size: 12px; color: var(--gray-600, #4b5563); }
+.sop-row__count--attention { background: var(--warning-soft); color: var(--warning); font-weight: 600; }
+.sop-row__status { display: flex; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .sop-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding-left: 14px; }
+  .sop-row > .icon-badge { display: none; }
+  .sop-row__comments { grid-row: 2; grid-column: 1; justify-content: flex-start; }
+  .sop-row__status { grid-row: 1; grid-column: 2; }
 }

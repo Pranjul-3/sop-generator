@@ -3,10 +3,9 @@ package com.sopgenerator.sop;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sopgenerator.api.dto.SopMetadataInput;
 import com.sopgenerator.common.AppException;
 import com.sopgenerator.common.ErrorCode;
-
-import com.sopgenerator.api.dto.SopMetadataInput;
 import com.sopgenerator.domain.SopMetadata;
 import java.time.Clock;
 import java.time.Instant;
@@ -16,63 +15,50 @@ import org.junit.jupiter.api.Test;
 
 class SopMetadataFactoryTest {
 
+    private static final LocalDate TODAY = LocalDate.of(2026, 11, 7);
+
     private final SopMetadataFactory factory =
             new SopMetadataFactory(Clock.fixed(Instant.parse("2026-11-07T10:00:00Z"), ZoneOffset.UTC));
 
-    @Test
-    void fillsOwnerAndApproverDatesAndDefaults() {
-        LocalDate owned = LocalDate.of(2026, 11, 7);
-        LocalDate approved = LocalDate.of(2026, 11, 10);
-        SopMetadata meta = factory.create(new SopMetadataInput("Reset MFA", "12", "Contoso", null, null, null,
-                "Owner Person", "IT Lead", "Approver Person", "Head of IT", "Writer", "Identity", "MFA", owned, approved), null);
+    private SopMetadata create(LocalDate ownerDate) {
+        return factory.create(new SopMetadataInput("Reset MFA", "12", "Contoso", null, null,
+                "Owner Person", "IT Lead", "Writer", "Identity", "MFA", ownerDate), null);
+    }
 
-        assertThat(meta.owner()).isEqualTo(new SopMetadata.Signatory("Owner Person", "IT Lead", owned));
-        assertThat(meta.approver()).isEqualTo(new SopMetadata.Signatory("Approver Person", "Head of IT", approved));
+    @Test
+    void fillsOwnerAndDefaultsAndLeavesApprovalEmpty() {
+        SopMetadata meta = create(LocalDate.of(2026, 11, 9));
+
+        assertThat(meta.owner()).isEqualTo(new SopMetadata.Signatory("Owner Person", "IT Lead", LocalDate.of(2026, 11, 9)));
+        assertThat(meta.approver()).isEqualTo(SopMetadata.Signatory.EMPTY);
+        assertThat(meta.effectiveDate()).isNull();
         assertThat(meta.classification()).isEqualTo("C0 (Public)");
         assertThat(meta.revisions().get(0).author()).isEqualTo("Writer");
+        assertThat(meta.revisions().get(0).date()).isNull();
         assertThat(meta.category()).isEqualTo("Identity");
     }
 
-    private SopMetadata create(LocalDate owner, LocalDate approval, LocalDate effective) {
-        return factory.create(new SopMetadataInput("Reset MFA", "12", "Contoso", null, effective, null,
-                null, null, null, null, null, null, null, owner, approval), null);
-    }
-
     @Test
-    void emptyDatesGetDefaults() {
-        LocalDate today = LocalDate.of(2026, 11, 7);
-        SopMetadata none = create(null, null, null);
-        assertThat(none.owner().date()).isEqualTo(today);
-        assertThat(none.approver().date()).isNull();
-        assertThat(none.effectiveDate()).isNull();   // not approved = not effective
-
-        SopMetadata approvedLater = create(null, LocalDate.of(2026, 11, 20), null);
-        assertThat(approvedLater.effectiveDate()).isEqualTo(LocalDate.of(2026, 11, 20));
-    }
-
-    @Test
-    void rejectsPastDates() {
-        assertThatThrownBy(() -> create(LocalDate.of(2026, 11, 1), null, null))
-                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.DATE_IN_PAST));
-        assertThatThrownBy(() -> create(null, LocalDate.of(2026, 11, 20), LocalDate.of(2025, 1, 1)))
+    void ownerDateDefaultsToTodayAndMayNotBePast() {
+        assertThat(create(null).owner().date()).isEqualTo(TODAY);
+        assertThatThrownBy(() -> create(LocalDate.of(2026, 11, 1)))
                 .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.DATE_IN_PAST));
     }
 
     @Test
-    void effectiveDateNeedsApprovalDate() {
-        assertThatThrownBy(() -> create(null, null, LocalDate.of(2026, 11, 20)))
-                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.EFFECTIVE_NEEDS_APPROVAL));
-    }
+    void approvalPrintsApproverAndDates() {
+        SopMetadata approved = create(LocalDate.of(2026, 11, 20))
+                .approved(new SopMetadata.Signatory("Sara Khan", "Quality Manager", null), LocalDate.of(2026, 11, 12));
 
-    @Test
-    void rejectsDatesOutOfOrder() {
-        LocalDate d10 = LocalDate.of(2026, 11, 10);
-        LocalDate d12 = LocalDate.of(2026, 11, 12);
-        assertThatThrownBy(() -> create(d12, d10, null))   // owner after approval
-                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.DATE_ORDER));
-        assertThatThrownBy(() -> create(null, d12, d10))   // effective before approval
-                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.DATE_ORDER));
-        SopMetadata sameDay = create(d10, d10, d10);
-        assertThat(sameDay.effectiveDate()).isEqualTo(d10);
+        assertThat(approved.approver()).isEqualTo(new SopMetadata.Signatory("Sara Khan", "Quality Manager", LocalDate.of(2026, 11, 12)));
+        assertThat(approved.effectiveDate()).isEqualTo(LocalDate.of(2026, 11, 12));
+        assertThat(approved.revisions().get(0).date()).isEqualTo(LocalDate.of(2026, 11, 12));
+        // An owner date after the approval would break the date order; it moves to the approval date.
+        assertThat(approved.owner().date()).isEqualTo(LocalDate.of(2026, 11, 12));
+        assertThat(approved.isDatesInOrder()).isTrue();
+
+        SopMetadata cleared = approved.unapproved();
+        assertThat(cleared.approver()).isEqualTo(SopMetadata.Signatory.EMPTY);
+        assertThat(cleared.effectiveDate()).isNull();
     }
 }

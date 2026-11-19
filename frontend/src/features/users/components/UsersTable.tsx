@@ -43,13 +43,7 @@ export function UsersTable({ users, hasAnyUsers, currentUserEmail, isLoading, de
         header: C.role,
         render: (user) => (
           <ChipGroup>
-            {user.admin ? (
-              <Chip tone="brand" tooltip={U.adminTooltip}>
-                {U.roleAdmin}
-              </Chip>
-            ) : (
-              <Chip tone="info">{U.roleAuthor}</Chip>
-            )}
+            <RoleChip user={user} />
             {user.external && (
               <Chip tone="warning" tooltip={U.externalTooltip(APP_CONFIG.internalEmailDomain)}>
                 {U.badgeExternal}
@@ -112,4 +106,24 @@ export function UsersTable({ users, hasAnyUsers, currentUserEmail, isLoading, de
       footer={footer}
     />
   );
+}
+
+function RoleChip({ user }: { user: ManagedUser }) {
+  const U = TEXT.users;
+  switch (user.role) {
+    case 'ADMIN':
+      return (
+        <Chip tone="brand" tooltip={U.adminTooltip}>
+          {U.roleAdmin}
+        </Chip>
+      );
+    case 'APPROVER':
+      return (
+        <Chip tone="success" tooltip={user.designation ? U.approverTooltip(user.designation) : undefined}>
+          {U.roleApprover}
+        </Chip>
+      );
+    case 'AUTHOR':
+      return <Chip tone="info">{U.roleAuthor}</Chip>;
+  }
 }

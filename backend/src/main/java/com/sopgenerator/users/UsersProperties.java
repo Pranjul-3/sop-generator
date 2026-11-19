@@ -12,4 +12,5 @@ public record UsersProperties(
         String internalDomain,
         String authorRole,
         String adminRole,
+        String approverRole,
         Duration timeout) {}

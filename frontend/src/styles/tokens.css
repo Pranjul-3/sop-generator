@@ -11,10 +11,13 @@
 
   --success: #16a34a;
   --success-soft: #f0fdf4;
+  --success-hover: #15803d;
   --warning: #d97706;
   --warning-soft: #fffbeb;
   --danger: #b42318;
   --danger-hover: #912018;
+  --danger-soft: #fef2f2;
+  --danger-border: #fca5a5;
   --info: #2563eb;
   --info-soft: #eff6ff;
 

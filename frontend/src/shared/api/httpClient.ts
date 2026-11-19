@@ -127,12 +127,8 @@ export interface DownloadedFile {
   fileName: string;
 }
 
-export async function postForFile(path: string, body: unknown, fallbackName: string): Promise<DownloadedFile> {
-  const response = await send(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+export async function getFile(path: string, fallbackName: string): Promise<DownloadedFile> {
+  const response = await send(path, { method: 'GET' });
   return { blob: await response.blob(), fileName: fileNameFrom(response) ?? fallbackName };
 }
 

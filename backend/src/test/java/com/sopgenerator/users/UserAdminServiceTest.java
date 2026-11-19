@@ -79,15 +79,41 @@ class UserAdminServiceTest {
         }
     }
 
+    /** In-memory approver store; refuses a second approver like the database index. */
+    static class FakeApprovers implements ApproverRegistry {
+        Approver approver;
+
+        @Override
+        public java.util.Optional<Approver> current() {
+            return java.util.Optional.ofNullable(approver);
+        }
+
+        @Override
+        public void register(Approver candidate) {
+            if (approver != null) {
+                throw new AppException(ErrorCode.APPROVER_EXISTS, candidate.email());
+            }
+            approver = candidate;
+        }
+
+        @Override
+        public void remove(String userId) {
+            if (approver != null && approver.userId().equals(userId)) {
+                approver = null;
+            }
+        }
+    }
+
     private final FakeDirectory directory = new FakeDirectory();
+    private final FakeApprovers approvers = new FakeApprovers();
     private final UsersProperties properties = new UsersProperties("http://kc", "realm", "client", "secret",
-            "malomatia.com", "sop-author", "sop-admin", Duration.ofSeconds(1));
+            "malomatia.com", "sop-author", "sop-admin", "sop-approver", Duration.ofSeconds(1));
     private final UserAdminService service = new UserAdminService(directory, properties,
-            new TemporaryPasswordGenerator(), new TemporaryPasswordVault(properties));
+            new TemporaryPasswordGenerator(), new TemporaryPasswordVault(properties), approvers);
 
     @Test
     void showsTemporaryPasswordAgainUntilUserSetsOwn() {
-        CreatedUserResponse created = service.addUser(new NewUserRequest("a@malomatia.com", "A", "B", false), "me");
+        CreatedUserResponse created = service.addUser(new NewUserRequest("a@malomatia.com", "A", "B", UserRole.AUTHOR, null), "me");
         String id = created.user().id();
 
         LoginDetailsResponse details = service.loginDetails(id);
@@ -104,7 +130,7 @@ class UserAdminServiceTest {
 
     @Test
     void resetGivesNewTemporaryPasswordButNotForSelf() {
-        String id = service.addUser(new NewUserRequest("a@malomatia.com", "A", "B", false), "me").user().id();
+        String id = service.addUser(new NewUserRequest("a@malomatia.com", "A", "B", UserRole.AUTHOR, null), "me").user().id();
         LoginDetailsResponse reset = service.resetPassword(id, "admin-id", "admin@x.com");
         assertThat(directory.passwords.get(id)).isEqualTo(reset.temporaryPassword());
         assertThat(service.loginDetails(id).temporaryPassword()).isEqualTo(reset.temporaryPassword());
@@ -124,11 +150,11 @@ class UserAdminServiceTest {
 
     @Test
     void addsAuthorAndMarksExternalDomain() {
-        CreatedUserResponse created = service.addUser(new NewUserRequest(" Guest@Gmail.com ", "Ann", "Lee", false), "me");
+        CreatedUserResponse created = service.addUser(new NewUserRequest(" Guest@Gmail.com ", "Ann", "Lee", UserRole.AUTHOR, null), "me");
 
         assertThat(created.user().email()).isEqualTo("guest@gmail.com");
         assertThat(created.user().external()).isTrue();
-        assertThat(created.user().admin()).isFalse();
+        assertThat(created.user().role()).isEqualTo(UserRole.AUTHOR);
         assertThat(created.temporaryPassword()).matches("[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}");
         assertThat(directory.userIdsWithRole("sop-author")).contains(created.user().id());
         assertThat(directory.userIdsWithRole("sop-admin")).doesNotContain(created.user().id());
@@ -136,7 +162,7 @@ class UserAdminServiceTest {
 
     @Test
     void addsInternalAdmin() {
-        CreatedUserResponse created = service.addUser(new NewUserRequest("boss@malomatia.com", "B", "C", true), "me");
+        CreatedUserResponse created = service.addUser(new NewUserRequest("boss@malomatia.com", "B", "C", UserRole.ADMIN, null), "me");
         assertThat(created.user().external()).isFalse();
         assertThat(directory.userIdsWithRole("sop-admin")).contains(created.user().id());
     }
@@ -144,7 +170,7 @@ class UserAdminServiceTest {
     @Test
     void pagesAndSearchesUsers() {
         for (int i = 1; i <= 7; i++) {
-            service.addUser(new NewUserRequest("user" + i + "@malomatia.com", "User", "N" + i, i == 1), "me");
+            service.addUser(new NewUserRequest("user" + i + "@malomatia.com", "User", "N" + i, i == 1 ? UserRole.ADMIN : UserRole.AUTHOR, null), "me");
         }
         UserPage second = service.findUsers("", 1, 3);
         assertThat(second.total()).isEqualTo(7);
@@ -153,7 +179,7 @@ class UserAdminServiceTest {
 
         UserPage search = service.findUsers("user1@", 0, 25);
         assertThat(search.total()).isEqualTo(1);
-        assertThat(search.items().get(0).admin()).isTrue();
+        assertThat(search.items().get(0).role()).isEqualTo(UserRole.ADMIN);
     }
 
     @Test
@@ -168,5 +194,39 @@ class UserAdminServiceTest {
     void deletesOtherUser() {
         service.deleteUser("other", "me-id", "me@x.com");
         assertThat(directory.deleted).containsExactly("other");
+    }
+
+    @Test
+    void addsOneApproverWithDesignationAndRefusesASecond() {
+        CreatedUserResponse created = service.addUser(
+                new NewUserRequest("qa@malomatia.com", "Sara", "Khan", UserRole.APPROVER, " Quality Manager "), "me");
+
+        assertThat(created.user().role()).isEqualTo(UserRole.APPROVER);
+        assertThat(created.user().designation()).isEqualTo("Quality Manager");
+        assertThat(approvers.approver.fullName()).isEqualTo("Sara Khan");
+        assertThat(directory.userIdsWithRole("sop-approver")).containsExactly(created.user().id());
+        assertThat(directory.userIdsWithRole("sop-author")).doesNotContain(created.user().id());
+        assertThat(service.findUsers("", 0, 25).approverExists()).isTrue();
+
+        assertThatThrownBy(() -> service.addUser(
+                new NewUserRequest("qa2@malomatia.com", "Ali", "Noor", UserRole.APPROVER, "Lead"), "me"))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.APPROVER_EXISTS));
+        assertThat(directory.users).hasSize(1);
+    }
+
+    @Test
+    void deletingTheApproverFreesTheSlot() {
+        String id = service.addUser(
+                new NewUserRequest("qa@malomatia.com", "Sara", "Khan", UserRole.APPROVER, "QA"), "me").user().id();
+        service.deleteUser(id, "me-id", "me@x.com");
+        assertThat(service.findUsers("", 0, 25).approverExists()).isFalse();
+    }
+
+    @Test
+    void designationOnlyForTheApprover() {
+        assertThat(new NewUserRequest("a@x.com", "A", "B", UserRole.APPROVER, " ").isDesignationValid()).isFalse();
+        assertThat(new NewUserRequest("a@x.com", "A", "B", UserRole.AUTHOR, "QA").isDesignationValid()).isFalse();
+        assertThat(new NewUserRequest("a@x.com", "A", "B", UserRole.AUTHOR, null).isDesignationValid()).isTrue();
     }
 }

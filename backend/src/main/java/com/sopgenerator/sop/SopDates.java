@@ -5,13 +5,11 @@ import com.sopgenerator.common.ErrorCode;
 import java.time.LocalDate;
 
 /**
- * Date rules for a new SOP:
+ * Date rules:
  * <ul>
- *   <li>No date may be in the past.</li>
- *   <li>Owner date ≤ approval date ≤ effective date (when the dates are set).</li>
- *   <li>An SOP cannot take effect before it is approved: no effective date without an approval date.</li>
- *   <li>Defaults: owner date = today; effective date = the approval date (none without one).
- *       The approval date has no default.</li>
+ *   <li>The owner date of a new SOP may not be in the past; it defaults to today.</li>
+ *   <li>The approval date is the day the approver approves; the SOP takes effect that day.</li>
+ *   <li>Owner date ≤ approval date ≤ effective date, and no effective date without approval.</li>
  * </ul>
  * "Today" allows one day of slack, so a browser in an earlier time zone than the server is not
  * told its today is in the past.
@@ -20,39 +18,18 @@ public final class SopDates {
 
     private SopDates() {}
 
-    /** The three dates after defaults. */
-    public record Resolved(LocalDate owner, LocalDate approval, LocalDate effective) {}
-
-    public static Resolved resolve(LocalDate owner, LocalDate approval, LocalDate effective, LocalDate today) {
-        LocalDate earliest = today.minusDays(1);
-        for (LocalDate date : new LocalDate[] {owner, approval, effective}) {
-            if (date != null && date.isBefore(earliest)) {
-                throw new AppException(ErrorCode.DATE_IN_PAST, "Date " + date + " is before " + today);
-            }
+    /** The owner date of a new SOP: the given date (not in the past) or today. */
+    public static LocalDate ownerDate(LocalDate owner, LocalDate today) {
+        if (owner != null && owner.isBefore(today.minusDays(1))) {
+            throw new AppException(ErrorCode.DATE_IN_PAST, "Owner date " + owner + " is before " + today);
         }
-        if (effective != null && approval == null) {
-            throw new AppException(ErrorCode.EFFECTIVE_NEEDS_APPROVAL, "Effective date " + effective + " without an approval date");
-        }
-        LocalDate ownerDate = owner != null ? owner : today;
-        LocalDate effectiveDate = effective != null ? effective : approval;
-        checkOrder(ownerDate, approval, effectiveDate);
-        return new Resolved(ownerDate, approval, effectiveDate);
+        return owner != null ? owner : today;
     }
 
-    /**
-     * Owner ≤ approval ≤ effective, and no effective date without an approval date; any date may
-     * be missing otherwise. Used for new and edited SOPs.
-     */
+    /** Owner ≤ approval ≤ effective, and no effective date without an approval date; any date may be missing otherwise. */
     public static boolean inOrder(LocalDate owner, LocalDate approval, LocalDate effective) {
         return !(effective != null && approval == null)
                 && !(owner != null && approval != null && owner.isAfter(approval))
                 && !(approval != null && effective != null && effective.isBefore(approval));
-    }
-
-    private static void checkOrder(LocalDate owner, LocalDate approval, LocalDate effective) {
-        if (!inOrder(owner, approval, effective)) {
-            throw new AppException(ErrorCode.DATE_ORDER,
-                    "Dates out of order: owner " + owner + ", approval " + approval + ", effective " + effective);
-        }
     }
 }

@@ -6,4 +6,6 @@ export const USERS_CONFIG = {
   defaultPageSize: 10,
   /** Wait after the last keystroke before searching on the server (ms). */
   searchDebounceMs: 300,
+  /** Approver designation, printed on approved SOPs (same limit as the backend). */
+  designationMaxLength: 100,
 } as const;

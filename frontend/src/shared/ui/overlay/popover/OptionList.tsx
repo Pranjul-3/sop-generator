@@ -13,6 +13,8 @@ export interface OptionListItem {
   tone?: 'default' | 'danger';
   /** Shows a check mark (selects). */
   selected?: boolean;
+  /** Shown greyed out and cannot be chosen. */
+  disabled?: boolean;
 }
 
 interface OptionListProps {
@@ -78,23 +80,25 @@ export function OptionList({
         onKeyDown={onKeyDown}
         onMouseLeave={() => onActiveChange(-1)}
       >
-        {items.map(({ key, label, description, icon: Icon, iconClassName, tone = 'default', selected }, index) => (
+        {items.map(({ key, label, description, icon: Icon, iconClassName, tone = 'default', selected, disabled }, index) => (
           <div
             key={key}
             id={itemId(index)}
             role={itemRole}
             aria-selected={role === 'listbox' ? Boolean(selected) : undefined}
+            aria-disabled={disabled || undefined}
             className={[
               'option-list__item',
               `option-list__item--${tone}`,
               index === activeIndex ? 'option-list__item--active' : '',
               selected ? 'option-list__item--selected' : '',
+              disabled ? 'option-list__item--disabled' : '',
             ]
               .filter(Boolean)
               .join(' ')}
             onMouseEnter={() => onActiveChange(index)}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onSelect(index)}
+            onClick={() => !disabled && onSelect(index)}
           >
             {Icon && <Icon size={16} className={`option-list__icon ${iconClassName ?? ''}`} aria-hidden="true" />}
             <span className="option-list__text">

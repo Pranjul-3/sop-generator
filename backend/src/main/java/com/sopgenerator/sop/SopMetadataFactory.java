@@ -27,19 +27,18 @@ public class SopMetadataFactory {
     }
 
     public SopMetadata create(SopMetadataInput input, String suggestedSopName) {
-        SopDates.Resolved dates = SopDates.resolve(input.ownerDate(), input.approverDate(), input.effectiveDate(), LocalDate.now(clock));
-        LocalDate effectiveDate = dates.effective();
+        LocalDate ownerDate = SopDates.ownerDate(input.ownerDate(), LocalDate.now(clock));
         String issue = orDefault(input.issue(), DEFAULT_ISSUE);
         return new SopMetadata(
                 orDefault(input.sopName(), orDefault(suggestedSopName, "Standard Operating Procedure")),
                 input.sopNumber().strip(),
                 input.clientName().strip(),
                 issue,
-                effectiveDate,
+                null, // effective once approved
                 orDefault(input.classification(), DEFAULT_CLASSIFICATION),
-                new SopMetadata.Signatory(orDefault(input.ownerName(), ""), orDefault(input.ownerTitle(), ""), dates.owner()),
-                new SopMetadata.Signatory(orDefault(input.approverName(), ""), orDefault(input.approverTitle(), ""), dates.approval()),
-                List.of(new SopMetadata.Revision(issue, effectiveDate, INITIAL_REVISION_NOTE,
+                new SopMetadata.Signatory(orDefault(input.ownerName(), ""), orDefault(input.ownerTitle(), ""), ownerDate),
+                SopMetadata.Signatory.EMPTY, // filled in on approval
+                List.of(new SopMetadata.Revision(issue, null, INITIAL_REVISION_NOTE,
                         orDefault(input.author(), ""))),
                 orDefault(input.category(), ""),
                 // A subcategory without a category is dropped (validation rejects it earlier anyway).

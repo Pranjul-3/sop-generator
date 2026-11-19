@@ -26,7 +26,10 @@ export function App() {
   const { pathname } = useLocation();
 
   const currentUser = state.status === 'signedIn' ? state.user : null;
-  const isAdmin = currentUser?.roles.includes(APP_CONFIG.adminRole) ?? false;
+  const roles: readonly string[] = currentUser?.roles ?? [];
+  const isAdmin = roles.includes(APP_CONFIG.adminRole);
+  const canAuthor = APP_CONFIG.authorRoles.some((role) => roles.includes(role));
+  const isApprover = roles.includes(APP_CONFIG.approverRole);
 
   // The current path, read by the effect below without re-running it on every navigation.
   const pathnameRef = useRef(pathname);
@@ -50,30 +53,34 @@ export function App() {
 
   const navItems = useMemo<NavItem<NavRoute>[]>(
     () => [
-      { value: ROUTES.library, label: TEXT.nav.library, icon: Files },
-      { value: ROUTES.generate, label: TEXT.nav.sops, icon: FilePlus2 },
+      { value: ROUTES.library, label: canAuthor ? TEXT.nav.library : TEXT.nav.approverLibrary, icon: Files },
+      ...(canAuthor ? [{ value: ROUTES.generate, label: TEXT.nav.sops, icon: FilePlus2 }] : []),
       ...(isAdmin ? [{ value: ROUTES.users, label: TEXT.nav.users, icon: Users }] : []),
     ],
-    [isAdmin],
+    [isAdmin, canAuthor],
   );
 
   return (
     <AppShell navItems={navItems} active={tabFor(pathname)} onNavigate={(route) => void navigate(route)}>
       <Routes>
         <Route path={ROUTES.home} element={<Navigate to={DEFAULT_ROUTE} replace />} />
-        <Route path={ROUTES.library} element={<SopListPage isAdmin={isAdmin} />} />
+        <Route path={ROUTES.library} element={<SopListPage isApprover={isApprover} />} />
         <Route
           path={ROUTES.generate}
           element={
-            <GeneratePage
-              isAdmin={isAdmin}
-              isGenerating={generation.isGenerating}
-              elapsedSeconds={generation.elapsedSeconds}
-              onGenerate={(request) => void generation.generate(request)}
-            />
+            canAuthor ? (
+              <GeneratePage
+                isAdmin={isAdmin}
+                isGenerating={generation.isGenerating}
+                elapsedSeconds={generation.elapsedSeconds}
+                onGenerate={(request) => void generation.generate(request)}
+              />
+            ) : (
+              <ForbiddenPage />
+            )
           }
         />
-        <Route path={ROUTES.sop} element={<SavedSopPage isAdmin={isAdmin} />} />
+        <Route path={ROUTES.sop} element={<SavedSopPage isAdmin={isAdmin} isApprover={isApprover} />} />
         <Route
           path={ROUTES.users}
           element={isAdmin && currentUser ? <UsersPage currentUserEmail={currentUser.email} /> : <ForbiddenPage />}

@@ -54,3 +54,7 @@ export { Pagination } from './data/Pagination';
 export { ListBoard } from './layout/ListBoard';
 export { CardGrid, ItemCard } from './data/CardGrid';
 export { SkeletonCards } from './feedback/SkeletonCards';
+export { StatusRow } from './data/StatusRow';
+export { SidePanel, SidePanelSection } from './layout/SidePanel';
+export { PersonChip } from './display/PersonChip';
+export { RevealChip } from './display/RevealChip';

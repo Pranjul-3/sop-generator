@@ -76,7 +76,7 @@ export function UsersPage({ currentUserEmail }: { currentUserEmail: string }) {
         }
       />
       <LoginDetailsModal user={loginUser} onClose={() => setLoginUser(null)} onReset={handleReset} />
-      <AddUserModal open={addDialog.isOpen} isAdding={isAdding} onAdd={addUser} onClose={addDialog.close} />
+      <AddUserModal open={addDialog.isOpen} isAdding={isAdding} approverExists={users.approverExists} onAdd={addUser} onClose={addDialog.close} />
     </Page>
   );
 }

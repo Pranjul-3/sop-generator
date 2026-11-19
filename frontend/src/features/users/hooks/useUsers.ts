@@ -29,6 +29,7 @@ export function useUsers() {
   const [isLoading, setIsLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [approverExists, setApproverExists] = useState(false);
   const debouncedQuery = useDebouncedValue(query.trim(), USERS_CONFIG.searchDebounceMs);
   const requestId = useRef(0);
 
@@ -37,6 +38,7 @@ export function useUsers() {
     setIsLoading(true);
     try {
       const first = await usersApi.search({ search: '', page: 0, size: USERS_CONFIG.clientModeLimit });
+      setApproverExists(first.approverExists);
       if (first.total <= USERS_CONFIG.clientModeLimit) {
         setMode('client');
         setAllUsers(first.items);
@@ -57,6 +59,7 @@ export function useUsers() {
       const result = await usersApi.search({ search: debouncedQuery, page, size: pageSize });
       if (id === requestId.current) {
         setServerRows(result.items);
+        setApproverExists(result.approverExists);
         setServerTotal(result.total);
       }
     } catch (error) {
@@ -134,6 +137,9 @@ export function useUsers() {
       setIsAdding(true);
       try {
         const created = await usersApi.add(request);
+        if (created.user.role === 'APPROVER') {
+          setApproverExists(true);
+        }
         if (mode === 'client' && allUsers.length + 1 <= USERS_CONFIG.clientModeLimit) {
           setAllUsers((current) => [created.user, ...current]);
         } else {
@@ -156,6 +162,9 @@ export function useUsers() {
       setDeletingId(user.id);
       try {
         await usersApi.remove(user.id);
+        if (user.role === 'APPROVER') {
+          setApproverExists(false);
+        }
         if (mode === 'client') {
           setAllUsers((current) => current.filter((u) => u.id !== user.id));
         } else {
@@ -185,6 +194,7 @@ export function useUsers() {
     isLoading,
     isAdding,
     deletingId,
+    approverExists,
     addUser,
     removeUser,
     refresh,

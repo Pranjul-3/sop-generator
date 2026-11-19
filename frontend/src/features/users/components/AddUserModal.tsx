@@ -1,45 +1,56 @@
 import { useState, type FormEvent } from 'react';
-import { Mail, PenLine, ShieldCheck, UserPlus } from 'lucide-react';
+import { BadgeCheck, BriefcaseBusiness, Mail, PenLine, ShieldCheck, UserPlus } from 'lucide-react';
 import { APP_CONFIG } from '../../../shared/config/app.config';
 import { TEXT } from '../../../shared/config/constants';
 import { isBlank, isEmail, isExternalEmail, missingFields } from '../../../shared/lib/validators';
 import { Button, CopyButton, KeyValueList, Modal, PasswordRules, Select, TextInput, type SelectOption } from '../../../shared/ui';
-import type { CreatedUserResponse, NewUserRequest } from '../../../shared/types/users';
+import { USERS_CONFIG } from '../../../shared/config/users.config';
+import type { CreatedUserResponse, NewUserRequest, UserRole } from '../../../shared/types/users';
 import { useToast } from '../../../shared/ui/toast/useToast';
 
-type Role = 'author' | 'admin';
 const FORM_ID = 'add-user-form';
 
 interface FormState {
   email: string;
   firstName: string;
   lastName: string;
-  role: Role;
+  role: UserRole;
+  designation: string;
 }
 
-const EMPTY: FormState = { email: '', firstName: '', lastName: '', role: 'author' };
+const EMPTY: FormState = { email: '', firstName: '', lastName: '', role: 'AUTHOR', designation: '' };
 
 interface Props {
   open: boolean;
   isAdding: boolean;
+  /** Only one approver is allowed: the option is shown but disabled. */
+  approverExists: boolean;
   onAdd: (request: NewUserRequest) => Promise<CreatedUserResponse | null>;
   onClose: () => void;
 }
 
 /** Step 1: enter email, name and role. Step 2: show the one-time sign-in details. */
-export function AddUserModal({ open, isAdding, onAdd, onClose }: Props) {
+export function AddUserModal({ open, isAdding, approverExists, onAdd, onClose }: Props) {
   const toast = useToast();
   const [form, setForm] = useState<FormState>(EMPTY);
   const [submitted, setSubmitted] = useState(false);
   const [created, setCreated] = useState<CreatedUserResponse | null>(null);
   const U = TEXT.users;
 
-  const roleOptions: readonly SelectOption<Role>[] = [
-    { value: 'author', label: U.roleAuthor, description: U.roleAuthorDescription, icon: PenLine },
-    { value: 'admin', label: U.roleAdmin, description: U.roleAdminDescription, icon: ShieldCheck },
+  const roleOptions: readonly SelectOption<UserRole>[] = [
+    { value: 'AUTHOR', label: U.roleAuthor, description: U.roleAuthorDescription, icon: PenLine },
+    { value: 'ADMIN', label: U.roleAdmin, description: U.roleAdminDescription, icon: ShieldCheck },
+    {
+      value: 'APPROVER',
+      label: U.roleApprover,
+      description: approverExists ? U.roleApproverTaken : U.roleApproverDescription,
+      icon: BadgeCheck,
+      disabled: approverExists,
+    },
   ];
+  const isApprover = form.role === 'APPROVER';
 
-  const set = (key: 'email' | 'firstName' | 'lastName') => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const set = (key: 'email' | 'firstName' | 'lastName' | 'designation') => (value: string) => setForm((f) => ({ ...f, [key]: value }));
   const requiredError = (value: string) => (submitted && isBlank(value) ? TEXT.ui.required : undefined);
   const emailError = submitted ? (isBlank(form.email) ? TEXT.ui.required : !isEmail(form.email) ? U.invalidEmail : undefined) : undefined;
   const external = isExternalEmail(form.email, APP_CONFIG.internalEmailDomain);
@@ -58,6 +69,7 @@ export function AddUserModal({ open, isAdding, onAdd, onClose }: Props) {
       { label: U.email, value: form.email },
       { label: U.firstName, value: form.firstName },
       { label: U.lastName, value: form.lastName },
+      ...(isApprover ? [{ label: U.designation, value: form.designation }] : []),
     ]);
     if (missing.length > 0) {
       toast.error(TEXT.errors.missingFields(missing));
@@ -71,7 +83,8 @@ export function AddUserModal({ open, isAdding, onAdd, onClose }: Props) {
       email: form.email.trim(),
       firstName: form.firstName.trim(),
       lastName: form.lastName.trim(),
-      admin: form.role === 'admin',
+      role: form.role,
+      designation: isApprover ? form.designation.trim() : null,
     });
     if (result) {
       setCreated(result);
@@ -138,13 +151,26 @@ export function AddUserModal({ open, isAdding, onAdd, onClose }: Props) {
           <TextInput label={U.firstName} allow="personName" maxLength={100} value={form.firstName} onChange={set('firstName')} error={requiredError(form.firstName)} required />
           <TextInput label={U.lastName} allow="personName" maxLength={100} value={form.lastName} onChange={set('lastName')} error={requiredError(form.lastName)} required />
         </div>
-        <Select<Role>
+        <Select<UserRole>
           label={U.role}
           value={form.role}
           options={roleOptions}
           onChange={(role) => setForm((f) => ({ ...f, role }))}
           required
         />
+        {isApprover && (
+          <TextInput
+            label={U.designation}
+            leadingIcon={BriefcaseBusiness}
+            allow="text"
+            maxLength={USERS_CONFIG.designationMaxLength}
+            value={form.designation}
+            onChange={set('designation')}
+            error={requiredError(form.designation)}
+            hint={U.designationHint}
+            required
+          />
+        )}
       </form>
     </Modal>
   );

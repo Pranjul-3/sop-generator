@@ -13,13 +13,13 @@ class InputPatternsTest {
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     private SopMetadataInput metadata(String sopNumber, String clientName, String ownerName) {
-        return new SopMetadataInput("Reset User MFA Methods", sopNumber, clientName, "1.0", null, null, ownerName, null, null, null, null, null, null, null, null);
+        return new SopMetadataInput("Reset User MFA Methods", sopNumber, clientName, "1.0", null, ownerName, null, null, null, null, null);
     }
 
     @Test
     void acceptsValidValues() {
         assertThat(validator.validate(metadata("101", "Ministry of Example (QA)", "Anne-Marie O'Neil"))).isEmpty();
-        assertThat(validator.validate(new NewUserRequest("a@b.com", "José", "Al-Sayed", false))).isEmpty();
+        assertThat(validator.validate(new NewUserRequest("a@b.com", "José", "Al-Sayed", com.sopgenerator.users.UserRole.AUTHOR, null))).isEmpty();
     }
 
     @Test
@@ -31,13 +31,13 @@ class InputPatternsTest {
     @Test
     void rejectsDigitsAndSymbolsInNames() {
         assertThat(validator.validate(metadata("1", "Client", "Owner 2"))).isNotEmpty();
-        assertThat(validator.validate(new NewUserRequest("a@b.com", "J0hn", "Doe", false))).isNotEmpty();
-        assertThat(validator.validate(new NewUserRequest("a@b.com", "John", "Doe!", false))).isNotEmpty();
+        assertThat(validator.validate(new NewUserRequest("a@b.com", "J0hn", "Doe", com.sopgenerator.users.UserRole.AUTHOR, null))).isNotEmpty();
+        assertThat(validator.validate(new NewUserRequest("a@b.com", "John", "Doe!", com.sopgenerator.users.UserRole.AUTHOR, null))).isNotEmpty();
     }
 
     private SopMetadataInput withSettings(String classification, String category, String subcategory) {
-        return new SopMetadataInput("Reset MFA", "1", "Client", "1.0", null, classification, null, null, null, null, null,
-                category, subcategory, null, null);
+        return new SopMetadataInput("Reset MFA", "1", "Client", "1.0", classification, null, null, null,
+                category, subcategory, null);
     }
 
     @Test
@@ -60,7 +60,7 @@ class InputPatternsTest {
 
     @Test
     void requiresSopName() {
-        SopMetadataInput noName = new SopMetadataInput(" ", "1", "Client", "1.0", null, null, null, null, null, null, null, null, null, null, null);
+        SopMetadataInput noName = new SopMetadataInput(" ", "1", "Client", "1.0", null, null, null, null, null, null, null);
         assertThat(validator.validate(noName)).isNotEmpty();
     }
 

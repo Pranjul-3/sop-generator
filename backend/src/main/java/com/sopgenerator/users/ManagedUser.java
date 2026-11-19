@@ -2,13 +2,14 @@ package com.sopgenerator.users;
 
 import java.time.Instant;
 
-/** A user as shown on the Users page. */
+/** A user as shown on the Users page. `designation` is set for the approver only. */
 public record ManagedUser(
         String id,
         String email,
         String firstName,
         String lastName,
-        boolean admin,
+        UserRole role,
+        String designation,
         boolean external,
         boolean mustChangePassword,
         Instant createdAt) {}

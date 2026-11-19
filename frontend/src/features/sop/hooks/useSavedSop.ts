@@ -6,7 +6,7 @@ import { TEXT } from '../../../shared/config/constants';
 import { errorMessage } from '../../../shared/lib/errors';
 import { pendingSaves } from '../../../shared/lib/pendingSaves';
 import type { SavedSop, SopDocument, Visibility } from '../../../shared/types/sop';
-import { datesInOrder } from '../model/dateRules';
+import { sopNameKey } from '../model/sopName';
 import type { SaveState } from '../../../shared/ui';
 import { useToast } from '../../../shared/ui/toast/useToast';
 
@@ -14,6 +14,8 @@ const NOT_FOUND = 404;
 const CONFLICT = 409;
 
 export type SavedSopStatus = 'loading' | 'ready' | 'notFound';
+
+export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'clone';
 
 /**
  * Loads one saved SOP and saves edits automatically:
@@ -23,6 +25,9 @@ export type SavedSopStatus = 'loading' | 'ready' | 'notFound';
  *  - before signing out (see AuthProvider).
  * One save runs at a time; edits made meanwhile are saved right after it. Opening an SOP waits
  * for a save of that same SOP that is still running, so it never loads an older version.
+ *
+ * A new SOP name is saved only after it was checked (confirmName); until then the other edits
+ * are saved under the current name. Only drafts and rejected SOPs can be edited.
  */
 export function useSavedSop(id: string) {
   const toast = useToast();
@@ -35,6 +40,13 @@ export function useSavedSop(id: string) {
   const pendingRef = useRef<SopDocument | null>(null);
   const runningRef = useRef<Promise<void> | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
+  /** The name that may be saved: the stored one, or a new one that was checked. */
+  const allowedNameRef = useRef('');
+  /** The latest edits as typed (including an unchecked name). */
+  const latestRef = useRef<SopDocument | null>(null);
+  const [savedName, setSavedName] = useState('');
+  /** Same as allowedNameRef, for rendering. */
+  const [allowedName, setAllowedName] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -43,6 +55,7 @@ export function useSavedSop(id: string) {
     setDocumentState(null);
     setSaveState('idle');
     pendingRef.current = null;
+    latestRef.current = null;
     pendingSaves
       .waitFor(id)
       .then(() => savedSopApi.get(id))
@@ -51,6 +64,9 @@ export function useSavedSop(id: string) {
           return;
         }
         versionRef.current = loaded.version;
+        allowedNameRef.current = loaded.document.metadata.sopName;
+        setAllowedName(loaded.document.metadata.sopName);
+        setSavedName(loaded.document.metadata.sopName);
         setSop(loaded);
         setDocumentState(loaded.document);
         setStatus('ready');
@@ -78,6 +94,9 @@ export function useSavedSop(id: string) {
       try {
         const saved = await savedSopApi.save(id, toSave, versionRef.current);
         versionRef.current = saved.version;
+        // A rejected SOP can be submitted again once a save changed it.
+        setSop((current) => (current ? { ...current, permissions: { ...current.permissions, submit: saved.canSubmit } } : current));
+        setSavedName(toSave.metadata.sopName);
       } catch (error) {
         pendingRef.current ??= toSave;
         setSaveState('error');
@@ -108,27 +127,98 @@ export function useSavedSop(id: string) {
     return work;
   }, [id, saveLoop]);
 
-  // Someone else's SOP is view-only: edits are ignored (the fields are read-only anyway).
-  const readOnly = sop !== null && !sop.mine;
+  // Someone else's SOP, or one waiting for approval / approved: view only (the fields are read-only too).
+  const readOnly = sop !== null && !sop.permissions.edit;
+
+  /** Queues `next` for saving, keeping the allowed name while a new one is not checked yet. */
+  const queue = useCallback(
+    (next: SopDocument) => {
+      const nameAllowed = sopNameKey(next.metadata.sopName) === sopNameKey(allowedNameRef.current);
+      pendingRef.current = nameAllowed ? next : { ...next, metadata: { ...next.metadata, sopName: allowedNameRef.current } };
+      setSaveState('unsaved');
+      window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => void flush(), LIBRARY_CONFIG.autosaveDelayMs);
+    },
+    [flush],
+  );
 
   const setDocument = useCallback(
     (next: SopDocument) => {
       if (readOnly) {
         return;
       }
+      latestRef.current = next;
       setDocumentState(next);
-      setSaveState('unsaved');
-      window.clearTimeout(timerRef.current);
-      const { metadata } = next;
-      if (!datesInOrder({ owner: metadata.owner.date, approval: metadata.approver.date, effective: metadata.effectiveDate })) {
-        // The server would reject it; wait until the dates are fixed (the fields show what is wrong).
-        pendingRef.current = null;
-        return;
-      }
-      pendingRef.current = next;
-      timerRef.current = window.setTimeout(() => void flush(), LIBRARY_CONFIG.autosaveDelayMs);
+      queue(next);
     },
-    [flush, readOnly],
+    [queue, readOnly],
+  );
+
+  /** The new name was checked and is free: save it with the latest edits. */
+  const confirmName = useCallback(
+    (name: string) => {
+      allowedNameRef.current = name.trim();
+      setAllowedName(name.trim());
+      if (latestRef.current) {
+        queue(latestRef.current);
+        void flush();
+      }
+    },
+    [queue, flush],
+  );
+
+  /** The name shown differs from the saved one and was not checked yet. */
+  const nameUnchecked = document !== null && sopNameKey(document.metadata.sopName) !== sopNameKey(allowedName);
+
+  const [busyAction, setBusyAction] = useState<WorkflowAction | null>(null);
+
+  /** Runs a workflow step that returns the updated SOP (pending edits are saved first). */
+  const runAction = useCallback(
+    async (action: WorkflowAction, call: () => Promise<SavedSop>, successMessage: string): Promise<SavedSop | null> => {
+      setBusyAction(action);
+      try {
+        await flush();
+        const updated = await call();
+        versionRef.current = updated.version;
+        setSop(updated);
+        setDocumentState(updated.document);
+        toast.success(successMessage);
+        return updated;
+      } catch (error) {
+        toast.error(errorMessage(error));
+        return null;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [flush, toast],
+  );
+
+  const W = TEXT.workflow;
+  const submit = useCallback(
+    () => runAction('submit', () => savedSopApi.submit(id, versionRef.current), W.submitted),
+    [runAction, id, W],
+  );
+  const approve = useCallback((note: string) => runAction('approve', () => savedSopApi.approve(id, note), W.approved), [runAction, id, W]);
+  const reject = useCallback((reason: string) => runAction('reject', () => savedSopApi.reject(id, reason), W.rejected), [runAction, id, W]);
+
+  /** A new draft copy; resolves to it (or null). The current SOP does not change. */
+  const cloneAs = useCallback(
+    async (name: string): Promise<SavedSop | null> => {
+      setBusyAction('clone');
+      try {
+        await flush();
+        const copy = await savedSopApi.clone(id, name.trim());
+        toast.success(W.cloned(copy.document.metadata.sopName));
+        return copy;
+      } catch (error) {
+        toast.error(errorMessage(error));
+        return null;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [flush, id, toast, W],
   );
 
   const [isChangingVisibility, setIsChangingVisibility] = useState(false);
@@ -136,7 +226,7 @@ export function useSavedSop(id: string) {
   /** Owner only. Saves pending edits first, so the version stays in step. */
   const changeVisibility = useCallback(
     async (visibility: Visibility) => {
-      if (!sop || readOnly || visibility === sop.visibility) {
+      if (!sop || !sop.permissions.manage || visibility === sop.visibility) {
         return;
       }
       setIsChangingVisibility(true);
@@ -152,7 +242,7 @@ export function useSavedSop(id: string) {
         setIsChangingVisibility(false);
       }
     },
-    [sop, readOnly, flush, id, toast],
+    [sop, flush, id, toast],
   );
 
   useEffect(() => {
@@ -181,5 +271,22 @@ export function useSavedSop(id: string) {
     };
   }, [flush, id]);
 
-  return { sop, document, setDocument, status, saveState, readOnly, changeVisibility, isChangingVisibility };
+  return {
+    sop,
+    document,
+    setDocument,
+    status,
+    saveState,
+    readOnly,
+    savedName,
+    nameUnchecked,
+    confirmName,
+    changeVisibility,
+    isChangingVisibility,
+    busyAction,
+    submit,
+    approve,
+    reject,
+    cloneAs,
+  };
 }

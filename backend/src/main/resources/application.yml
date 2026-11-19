@@ -37,8 +37,11 @@ security:
   enabled: ${AUTH_ENABLED:true}
   # Where roles are in the token: Keycloak = realm_access.roles, Entra ID = roles
   roles-claim: ${AUTH_ROLES_CLAIM:realm_access.roles}
-  allowed-roles: ${AUTH_ALLOWED_ROLES:sop-author,sop-admin}
+  allowed-roles: ${AUTH_ALLOWED_ROLES:sop-author,sop-admin,sop-approver}
   admin-role: sop-admin
+  # Roles that may create SOPs (generate, suggest a name, export a draft). The approver may not.
+  author-roles: ${AUTH_AUTHOR_ROLES:sop-author,sop-admin}
+  approver-role: sop-approver
   swagger-client-id: ${AUTH_SWAGGER_CLIENT_ID:sop-web}
 
 # In-app Users page (admins only). The backend manages Keycloak users with its own service account.
@@ -51,7 +54,18 @@ users:
   internal-domain: ${INTERNAL_EMAIL_DOMAIN:malomatia.com}
   author-role: sop-author
   admin-role: sop-admin
+  # Reviews and approves SOPs only. At most one user has this role.
+  approver-role: ${security.approver-role}
   timeout: PT15S
+
+# Approval workflow. Change a number here; the web app picks it up (GET /api/v1/settings/review).
+review:
+  rejection-reason-min-chars: ${REVIEW_REJECTION_MIN_CHARS:10}
+  rejection-reason-max-chars: ${REVIEW_REJECTION_MAX_CHARS:1000}
+  approval-note-max-chars: ${REVIEW_APPROVAL_NOTE_MAX_CHARS:1000}
+  comment-max-chars: ${REVIEW_COMMENT_MAX_CHARS:2000}
+  # A comment thread longer than this offers an AI summary.
+  summary-after-comments: ${REVIEW_SUMMARY_AFTER_COMMENTS:5}
 
 # ---------------------------------------------------------------------------
 # AI provider. Switch with AI_PROVIDER:

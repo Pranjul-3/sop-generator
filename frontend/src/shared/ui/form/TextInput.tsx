@@ -27,12 +27,14 @@ export interface TextInputProps
   labelPosition?: LabelPosition;
   /** Restrict which characters can be typed or pasted (see shared/lib/inputRules). */
   allow?: InputRule;
-  /** Icon button inside the field (e.g. "suggest with AI"); its label shows as a tooltip on hover. */
-  action?: FieldAction;
+  /** Icon buttons inside the field (e.g. "suggest with AI"); each label shows as a tooltip on hover. */
+  actions?: readonly FieldAction[];
 }
 
 export interface FieldAction {
   icon: LucideIcon;
+  /** Unique within the field. */
+  key: string;
   /** Accessible name and hover tooltip. */
   label: string;
   onClick: () => void;
@@ -53,7 +55,7 @@ export function TextInput({
   showCount = false,
   labelPosition,
   allow,
-  action,
+  actions = [],
   required,
   maxLength,
   disabled,
@@ -79,18 +81,21 @@ export function TextInput({
   const isPassword = type === 'password';
   const meta = showCount && maxLength ? TEXT.ui.characterCount(value.length, maxLength) : undefined;
 
-  const actionButton = action && !readOnly ? (
-    <IconButton
-      icon={action.icon}
-      label={action.label}
-      size="sm"
-      showTooltip
-      className="field-box__action"
-      loading={action.loading}
-      disabled={disabled || action.disabled}
-      onClick={action.onClick}
-    />
-  ) : null;
+  const actionButtons = readOnly
+    ? null
+    : actions.map((action) => (
+        <IconButton
+          key={action.key}
+          icon={action.icon}
+          label={action.label}
+          size="sm"
+          showTooltip
+          className="field-box__action"
+          loading={action.loading}
+          disabled={disabled || action.disabled}
+          onClick={action.onClick}
+        />
+      ));
 
   const passwordToggle = isPassword ? (
     <button
@@ -117,7 +122,7 @@ export function TextInput({
       disabled={disabled}
       trailing={
         <>
-          {actionButton}
+          {actionButtons}
           {passwordToggle}
         </>
       }

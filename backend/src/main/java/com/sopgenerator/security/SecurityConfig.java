@@ -38,6 +38,7 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole(properties.adminRole())
+                        .requestMatchers("/api/v1/sop/**").hasAnyRole(properties.authorRoles().toArray(String[]::new))
                         .requestMatchers("/api/**").hasAnyRole(roles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth

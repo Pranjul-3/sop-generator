@@ -21,6 +21,10 @@
       {
         "name": "sop-admin",
         "description": "SOP author who also manages users"
+      },
+      {
+        "name": "sop-approver",
+        "description": "Reviews and approves submitted SOPs (one user only)"
       }
     ]
   },

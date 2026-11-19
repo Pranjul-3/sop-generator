@@ -1,8 +1,7 @@
 /** Saved SOPs: list paging and auto-save timing. */
 export const LIBRARY_CONFIG = {
-  /** Multiples of 12, so pages fill 2, 3 or 4 card columns evenly. */
-  pageSizeOptions: [12, 24, 48, 96] as const,
-  defaultPageSize: 12,
+  pageSizeOptions: [10, 25, 50, 100] as const,
+  defaultPageSize: 10,
   /** Wait after the last keystroke before searching (ms). */
   searchDebounceMs: 300,
   /** Wait after the last edit before saving (ms). */

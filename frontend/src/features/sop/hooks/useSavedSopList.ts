@@ -1,28 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { savedSopApi } from '../../../shared/api/savedSopApi';
-import { sopApi } from '../../../shared/api/sopApi';
-import { saveBlob } from '../../../shared/lib/download';
 import { LIBRARY_CONFIG } from '../../../shared/config/library.config';
+import { APPROVER_STATUS_FILTERS, OWNER_STATUS_FILTERS, type StatusFilter } from '../../../shared/config/workflow.config';
 import { TEXT } from '../../../shared/config/constants';
 import { useDebouncedValue } from '../../../shared/hooks';
 import { errorMessage } from '../../../shared/lib/errors';
-import type { ExportFormat, SavedSopSummary } from '../../../shared/types/sop';
+import type { SavedSopSummary } from '../../../shared/types/sop';
 import { useToast } from '../../../shared/ui/toast/useToast';
+import { rememberListQuery } from '../model/listLocation';
 
 export type LibraryScope = 'mine' | 'everyone';
 
-/** Saved SOP list: server-side search and paging, newest first. */
-export function useSavedSopList() {
+const SCOPES: readonly LibraryScope[] = ['mine', 'everyone'];
+
+/** A value from the address, if it is one of the allowed ones. */
+const pick = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
+  allowed.find((item) => item === value);
+
+const wholeNumber = (value: string | null, min: number): number | undefined => {
+  const n = Number(value);
+  return value !== null && Number.isInteger(n) && n >= min ? n : undefined;
+};
+
+/**
+ * Saved SOP list: server-side search and paging, newest first. The approver's list is filtered by
+ * status (starting with the SOPs waiting for approval); others choose Mine or Everyone.
+ * The view (scope, status, search, page, page size) is kept in the address, so going back to the
+ * list (browser Back or the page's back arrow) shows the same tab.
+ */
+export function useSavedSopList(isApprover: boolean) {
   const toast = useToast();
-  const [query, setQueryState] = useState('');
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSizeState] = useState<number>(LIBRARY_CONFIG.defaultPageSize);
-  const [scope, setScopeState] = useState<LibraryScope>('mine');
+  const [params, setParams] = useSearchParams();
+  const filters = isApprover ? APPROVER_STATUS_FILTERS : OWNER_STATUS_FILTERS;
+  const [query, setQueryState] = useState(() => params.get('q') ?? '');
+  const [page, setPage] = useState(() => (wholeNumber(params.get('page'), 1) ?? 1) - 1);
+  const [pageSize, setPageSizeState] = useState<number>(() => {
+    const size = wholeNumber(params.get('size'), 1);
+    return LIBRARY_CONFIG.pageSizeOptions.find((option) => option === size) ?? LIBRARY_CONFIG.defaultPageSize;
+  });
+  const [scope, setScopeState] = useState<LibraryScope>(() => pick(params.get('scope'), SCOPES) ?? 'mine');
+  const [statusFilter, setStatusFilterState] = useState<StatusFilter>(
+    () => pick(params.get('status'), filters) ?? filters[0] ?? 'ALL',
+  );
   const [rows, setRows] = useState<SavedSopSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const search = useDebouncedValue(query.trim(), LIBRARY_CONFIG.searchDebounceMs);
 
@@ -44,7 +68,12 @@ export function useSavedSopList() {
     const cancelled = () => controller.signal.aborted;
     setIsLoading(true);
     savedSopApi
-      .list({ search, page, size: pageSize, everyone: scope === 'everyone' }, controller.signal)
+      .list(
+        { search, page, size: pageSize, everyone: scope === 'everyone',
+          // Other people's SOPs are always approved, so the status filter applies to your own (or the approver's) list.
+          status: statusFilter === 'ALL' || (!isApprover && scope === 'everyone') ? null : statusFilter },
+        controller.signal,
+      )
       .then((result) => {
         if (cancelled()) {
           return;
@@ -68,7 +97,20 @@ export function useSavedSopList() {
         }
       });
     return () => controller.abort();
-  }, [search, page, pageSize, scope, reloadKey, toast]);
+  }, [search, page, pageSize, scope, statusFilter, isApprover, reloadKey, toast]);
+
+  // Keep the view in the address (replacing, so it adds no history entries) and remember it for "Back".
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (!isApprover && scope !== 'mine') next.set('scope', scope);
+    if (statusFilter !== filters[0]) next.set('status', statusFilter);
+    if (search) next.set('q', search);
+    if (page > 0) next.set('page', String(page + 1));
+    if (pageSize !== LIBRARY_CONFIG.defaultPageSize) next.set('size', String(pageSize));
+    const text = next.toString();
+    rememberListQuery(text);
+    setParams(next, { replace: true });
+  }, [isApprover, scope, statusFilter, filters, search, page, pageSize, setParams]);
 
   const setQuery = useCallback((value: string) => setQueryState(value), []);
   const setPageSize = useCallback((size: number) => {
@@ -77,6 +119,10 @@ export function useSavedSopList() {
   }, []);
   const setScope = useCallback((value: LibraryScope) => {
     setScopeState(value);
+    setPage(0);
+  }, []);
+  const setStatusFilter = useCallback((value: StatusFilter) => {
+    setStatusFilterState(value);
     setPage(0);
   }, []);
 
@@ -96,23 +142,22 @@ export function useSavedSopList() {
     [toast],
   );
 
-  /** Loads the saved SOP and downloads it in the company template. */
-  const download = useCallback(
-    async (sop: SavedSopSummary, format: ExportFormat) => {
-      setDownloadingId(sop.id);
-      try {
-        const saved = await savedSopApi.get(sop.id);
-        const file = await sopApi.export(saved.document, format);
-        saveBlob(file.blob, file.fileName);
-        toast.success(TEXT.toast.exported(file.fileName));
-      } catch (error) {
-        toast.error(errorMessage(error));
-      } finally {
-        setDownloadingId(null);
-      }
-    },
-    [toast],
-  );
-
-  return { download, downloadingId, rows, total, query, setQuery, hasSearch: search !== '', page, setPage, pageSize, setPageSize, scope, setScope, isLoading, deletingId, remove };
+  return {
+    rows,
+    total,
+    query,
+    setQuery,
+    hasSearch: search !== '',
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    scope,
+    setScope,
+    statusFilter,
+    setStatusFilter,
+    isLoading,
+    deletingId,
+    remove,
+  };
 }

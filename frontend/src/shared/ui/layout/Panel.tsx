@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
-export type PanelTone = 'default' | 'warning' | 'success';
+export type PanelTone = 'default' | 'warning' | 'success' | 'danger';
 
 interface PanelProps {
   title?: string;

@@ -1,20 +1,21 @@
 import { useCallback, useState } from 'react';
-import { sopApi } from '../../../shared/api/sopApi';
+import { savedSopApi } from '../../../shared/api/savedSopApi';
 import { TEXT } from '../../../shared/config/constants';
 import { saveBlob } from '../../../shared/lib/download';
 import { errorMessage } from '../../../shared/lib/errors';
-import type { ExportFormat, SopDocument } from '../../../shared/types/sop';
+import type { ExportFormat } from '../../../shared/types/sop';
 import { useToast } from '../../../shared/ui/toast/useToast';
 
+/** Downloads a saved SOP in the company template (approved SOPs only; the server refuses others). */
 export function useSopExport() {
   const toast = useToast();
-  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+  const [exporting, setExporting] = useState<{ id: string; format: ExportFormat } | null>(null);
 
   const exportAs = useCallback(
-    async (document: SopDocument, format: ExportFormat) => {
-      setExporting(format);
+    async (id: string, format: ExportFormat) => {
+      setExporting({ id, format });
       try {
-        const file = await sopApi.export(document, format);
+        const file = await savedSopApi.download(id, format);
         saveBlob(file.blob, file.fileName);
         toast.success(TEXT.toast.exported(file.fileName));
       } catch (error) {

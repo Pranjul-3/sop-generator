@@ -30,6 +30,39 @@ public class SavedSopEntity {
     @Column(name = "sop_name", nullable = false, length = 200)
     private String sopName;
 
+    /** The name as compared for uniqueness per owner (see SopNames). */
+    @Column(name = "name_key", nullable = false, length = 200)
+    private String nameKey;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 10)
+    private SopStatus status = SopStatus.DRAFT;
+
+    /** The approver's latest decision: approval note or rejection reason. */
+    @Column(name = "review_note", columnDefinition = "text")
+    private String reviewNote;
+
+    @Column(name = "reviewed_by", length = 201)
+    private String reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+
+    /** The document was changed after the latest review (needed to submit a rejected SOP again). */
+    @Column(name = "changed_since_review", nullable = false)
+    private boolean changedSinceReview;
+
+    /** AI summary of the review discussion (all comment threads), or null. */
+    @Column(name = "comments_summary", columnDefinition = "text")
+    private String commentsSummary;
+
+    /** How many comments the summary covers. */
+    @Column(name = "comments_summary_count", nullable = false)
+    private int commentsSummaryCount;
+
     @Column(name = "client_name", nullable = false, length = 200)
     private String clientName;
 
@@ -84,6 +117,7 @@ public class SavedSopEntity {
     public void setContent(String sopNumber, String sopName, String clientName, String documentJson, Instant now) {
         this.sopNumber = clip(sopNumber, 20);
         this.sopName = clip(sopName, 200);
+        this.nameKey = clip(SopNames.key(sopName), 200);
         this.clientName = clip(clientName, 200);
         this.documentJson = documentJson;
         this.updatedAt = now;
@@ -92,6 +126,35 @@ public class SavedSopEntity {
     public void setVisibility(Visibility visibility, Instant now) {
         this.visibility = visibility;
         this.updatedAt = now;
+    }
+
+    /** The owner changed the document (counts only after a review). */
+    public void markChanged() {
+        this.changedSinceReview = true;
+    }
+
+    /** Sent for approval. */
+    public void submit(Instant now) {
+        this.status = SopStatus.SUBMITTED;
+        this.submittedAt = now;
+        this.updatedAt = now;
+    }
+
+    /** Approved or rejected by `reviewer`; `documentJson` is the document with any approval details applied. */
+    public void review(SopStatus decision, String note, String reviewer, String documentJson, Instant now) {
+        this.status = decision;
+        this.reviewNote = note;
+        this.reviewedBy = reviewer;
+        this.reviewedAt = now;
+        this.documentJson = documentJson;
+        this.changedSinceReview = false;
+        this.updatedAt = now;
+    }
+
+    /** Not a content change: `updatedAt` stays. */
+    public void setCommentsSummary(String summary, int commentCount) {
+        this.commentsSummary = summary;
+        this.commentsSummaryCount = commentCount;
     }
 
     public void setReviewData(String sourcesJson, String warningsJson) {
@@ -109,6 +172,15 @@ public class SavedSopEntity {
     public String getOwnerEmail() { return ownerEmail; }
     public String getSopNumber() { return sopNumber; }
     public String getSopName() { return sopName; }
+    public String getNameKey() { return nameKey; }
+    public SopStatus getStatus() { return status; }
+    public String getReviewNote() { return reviewNote; }
+    public String getReviewedBy() { return reviewedBy; }
+    public Instant getReviewedAt() { return reviewedAt; }
+    public Instant getSubmittedAt() { return submittedAt; }
+    public boolean isChangedSinceReview() { return changedSinceReview; }
+    public String getCommentsSummary() { return commentsSummary; }
+    public int getCommentsSummaryCount() { return commentsSummaryCount; }
     public String getClientName() { return clientName; }
     public String getTask() { return task; }
     public String getDocumentJson() { return documentJson; }

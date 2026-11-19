@@ -16,6 +16,8 @@ export interface SelectOption<V extends string> {
   icon?: LucideIcon;
   /** Extra class for the icon, e.g. to colour it. */
   iconClassName?: string;
+  /** Listed but cannot be chosen (explain why in `description`). */
+  disabled?: boolean;
 }
 
 export interface SelectProps<V extends string> {
@@ -67,6 +69,9 @@ export function Select<V extends string>({
   const choose = useCallback(
     (index: number) => {
       const option = options[index];
+      if (option?.disabled) {
+        return;
+      }
       if (option) {
         onChange(option.value);
       }
@@ -139,6 +144,7 @@ export function Select<V extends string>({
             icon: option.icon,
             iconClassName: option.iconClassName,
             selected: option.value === value,
+            disabled: option.disabled,
           }))}
           activeIndex={nav.activeIndex}
           onActiveChange={nav.setActiveIndex}

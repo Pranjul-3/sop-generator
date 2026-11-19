@@ -18,10 +18,11 @@ export interface SopMetadata {
   sopNumber: string;
   clientName: string;
   issue: string;
-  /** Empty (null) until the SOP has an approval date. */
+  /** Empty (null) until approved; then the approval date. */
   effectiveDate: string | null;
   classification: string;
   owner: Signatory;
+  /** Filled in by the server when the approver approves (name, designation, date). */
   approver: Signatory;
   revisions: Revision[];
   /** Optional; empty when not set. */
@@ -95,24 +96,21 @@ export interface SopMetadataInput {
   sopNumber: string;
   clientName: string;
   issue: string;
-  /** yyyy-mm-dd, or null: then the approval date, or today. */
-  effectiveDate: string | null;
   classification: string;
   ownerName: string;
   ownerTitle: string;
-  approverName: string;
-  approverTitle: string;
   author: string;
-  /** yyyy-mm-dd, or null for none. */
+  /** yyyy-mm-dd, or null for today. Approval details are set when the SOP is approved. */
   ownerDate: string | null;
-  /** yyyy-mm-dd, or null for none. */
-  approverDate: string | null;
   category: string;
   /** Only sent when category is set. */
   subcategory: string;
 }
 
-/** PRIVATE: owner (+ admins for an author's SOP). PUBLIC: everyone for an author's SOP, admins for an admin's. */
+/**
+ * Who else sees an APPROVED SOP (drafts and SOPs under review are only seen by the owner and the approver).
+ * PRIVATE: nobody else. PUBLIC: everyone for an author's SOP, admins for an admin's.
+ */
 export type Visibility = 'PUBLIC' | 'PRIVATE';
 
 export interface GenerateSopRequest {
@@ -139,6 +137,71 @@ export type StringListKey = {
   [K in keyof SopContent]: SopContent[K] extends string[] ? K : never;
 }[keyof SopContent];
 
+/** DRAFT -> SUBMITTED -> APPROVED, or SUBMITTED -> REJECTED -> (edited) -> SUBMITTED. */
+export type SopStatus = 'DRAFT' | 'SUBMITTED' | 'REJECTED' | 'APPROVED';
+
+/** The approver's latest decision: approval note (may be empty) or rejection reason. */
+export interface SopReview {
+  note: string;
+  reviewedBy: string;
+  reviewedAt: string;
+}
+
+/** What the current user may do with an SOP (decided by the server). */
+export interface SopPermissions {
+  edit: boolean;
+  submit: boolean;
+  /** Approve or reject (the approver, while submitted). */
+  review: boolean;
+  /** Only once approved. */
+  download: boolean;
+  cloneSop: boolean;
+  /** Delete and change visibility (the owner). */
+  manage: boolean;
+  /** Review comments are between the owner and the approver. */
+  seeComments: boolean;
+  /** Comment on a line (the approver, while submitted). */
+  startThread: boolean;
+  /** Reply in a thread (owner or approver, while submitted or rejected). */
+  reply: boolean;
+}
+
+/** One review comment. */
+export interface SopComment {
+  id: string;
+  authorName: string;
+  /** Written by the SOP's owner (otherwise by the approver). */
+  fromOwner: boolean;
+  body: string;
+  createdAt: string;
+}
+
+/** A review comment thread on one line, oldest comment first. */
+export interface CommentThread {
+  id: string;
+  /** The line: a section key, optionally with item indexes, e.g. "procedure:0:2" (see model/sopLines). */
+  anchor: string;
+  /** The line's text when the thread was started. */
+  quote: string;
+  resolved: boolean;
+  /** The owner has not replied to the newest comment yet. */
+  awaitingOwner: boolean;
+  createdAt: string;
+  comments: SopComment[];
+}
+
+/** AI summary of an SOP's whole review discussion (all threads). */
+export interface CommentsSummary {
+  /** The stored summary, or null. */
+  summary: string | null;
+  /** It covers every comment (false after new comments). */
+  current: boolean;
+  /** Comments on the SOP now (all threads). */
+  commentCount: number;
+  /** More comments than the server's review.summary-after-comments. */
+  offered: boolean;
+}
+
 /** A saved SOP, as opened on the review page. */
 export interface SavedSop {
   id: string;
@@ -150,10 +213,24 @@ export interface SavedSop {
   warnings: string[];
   ownerEmail: string;
   visibility: Visibility;
-  /** The current user owns it and may edit, delete and share it; others may only view it. */
+  /** The current user owns it. */
   mine: boolean;
+  status: SopStatus;
+  /** Null before the first review. */
+  review: SopReview | null;
+  submittedAt: string | null;
+  permissions: SopPermissions;
+  /** Open threads still waiting for the owner's reply (submit again only at 0). */
+  unansweredComments: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Review comment threads on an SOP: all, still open, and open ones waiting for the owner's reply. */
+export interface CommentCounts {
+  total: number;
+  open: number;
+  awaitingOwner: number;
 }
 
 /** One row of the saved SOP list. */
@@ -166,7 +243,14 @@ export interface SavedSopSummary {
   task: string;
   ownerEmail: string;
   visibility: Visibility;
+  status: SopStatus;
   mine: boolean;
+  /** The approver's latest decision, or null. */
+  review: SopReview | null;
+  submittedAt: string | null;
+  /** Null when the user does not see comments (only the owner and the approver do). */
+  comments: CommentCounts | null;
+  permissions: SopPermissions;
   createdAt: string;
   updatedAt: string;
 }
@@ -182,4 +266,15 @@ export interface SavedSopPage {
 export interface SavedVersion {
   version: number;
   updatedAt: string;
+  /** May be submitted now (a rejected SOP only once it was changed). */
+  canSubmit: boolean;
+}
+
+/** Approval settings from the server (GET /api/v1/settings/review). */
+export interface ReviewSettings {
+  rejectionReasonMinChars: number;
+  rejectionReasonMaxChars: number;
+  approvalNoteMaxChars: number;
+  commentMaxChars: number;
+  summaryAfterComments: number;
 }

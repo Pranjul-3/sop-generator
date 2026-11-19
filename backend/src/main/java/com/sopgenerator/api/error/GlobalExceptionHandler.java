@@ -5,7 +5,12 @@ import com.sopgenerator.logging.LogContext;
 import org.slf4j.MDC;
 import com.sopgenerator.common.AppException;
 import com.sopgenerator.common.ErrorCode;
+import java.util.ArrayList;
 import java.util.List;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import org.springframework.context.MessageSourceResolvable;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ProblemDetail;
@@ -33,27 +38,57 @@ public class GlobalExceptionHandler {
         return problem(code, code.defaultMessage());
     }
 
+    /** A request body field failed validation: say which field and why. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
-        List<String> errors = ex.getBindingResult().getFieldErrors().stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .toList();
-        ProblemDetail problem = problem(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.defaultMessage());
-        problem.setProperty("errors", errors);
-        return problem;
+        List<String> errors = new ArrayList<>();
+        ex.getBindingResult().getFieldErrors().forEach(error -> errors.add(ValidationMessages.of(error)));
+        ex.getBindingResult().getGlobalErrors().forEach(error -> errors.add(ValidationMessages.of(error.getObjectName(), error)));
+        log.warn("Invalid request body: {}", errors);
+        return validationProblem(errors);
     }
 
-    @ExceptionHandler({HandlerMethodValidationException.class, MissingServletRequestParameterException.class,
-            MethodArgumentTypeMismatchException.class})
-    public ProblemDetail handleParameter(Exception ex) {
-        log.warn("Invalid request parameter: {}", ex.getMessage());
-        return problem(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.defaultMessage());
+    /** A query or path parameter failed validation (e.g. ?name= too long). */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ProblemDetail handleParameterValidation(HandlerMethodValidationException ex) {
+        List<String> errors = new ArrayList<>();
+        for (ParameterValidationResult result : ex.getParameterValidationResults()) {
+            String name = result.getMethodParameter().getParameterName();
+            for (MessageSourceResolvable error : result.getResolvableErrors()) {
+                errors.add(error instanceof FieldError field ? ValidationMessages.of(field) : ValidationMessages.of(name, error));
+            }
+        }
+        log.warn("Invalid request parameters: {}", errors);
+        return validationProblem(errors);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ProblemDetail handleMissingParameter(MissingServletRequestParameterException ex) {
+        log.warn("Missing request parameter: {}", ex.getParameterName());
+        return validationProblem(List.of(FieldLabels.of(ex.getParameterName()) + " is required."));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        log.warn("Invalid request parameter {}: {}", ex.getName(), ex.getValue());
+        return validationProblem(List.of(FieldLabels.of(ex.getName()) + " has an invalid value."));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleUnreadable(HttpMessageNotReadableException ex) {
         log.warn("Unreadable request body: {}", ex.getMessage());
-        return problem(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.defaultMessage());
+        String detail = ex.getCause() instanceof InvalidFormatException invalid && !invalid.getPath().isEmpty()
+                ? FieldLabels.of(invalid.getPath().get(invalid.getPath().size() - 1).getFieldName()) + " has an invalid value."
+                : "The request could not be read. Reload the page and try again.";
+        return validationProblem(List.of(detail));
+    }
+
+    /** VALIDATION_FAILED with the reasons: the first ones as `detail` (shown to the user), all in `errors`. */
+    private static ProblemDetail validationProblem(List<String> errors) {
+        String detail = ValidationMessages.join(errors);
+        ProblemDetail problem = problem(ErrorCode.VALIDATION_FAILED, detail == null ? ErrorCode.VALIDATION_FAILED.defaultMessage() : detail);
+        problem.setProperty("errors", errors);
+        return problem;
     }
 
     @ExceptionHandler(Exception.class)

@@ -1,9 +1,14 @@
+/** AUTHOR creates SOPs, ADMIN also manages users, APPROVER only reviews and approves (one user). */
+export type UserRole = 'AUTHOR' | 'ADMIN' | 'APPROVER';
+
 export interface ManagedUser {
   id: string;
   email: string;
   firstName: string;
   lastName: string;
-  admin: boolean;
+  role: UserRole;
+  /** Approver only, e.g. "Quality Manager". */
+  designation: string | null;
   external: boolean;
   mustChangePassword: boolean;
   createdAt: string;
@@ -13,7 +18,9 @@ export interface NewUserRequest {
   email: string;
   firstName: string;
   lastName: string;
-  admin: boolean;
+  role: UserRole;
+  /** Required for the approver, null otherwise. */
+  designation: string | null;
 }
 
 export interface CreatedUserResponse {
@@ -27,6 +34,8 @@ export interface UserPage {
   /** Zero-based. */
   page: number;
   size: number;
+  /** Only one approver is allowed. */
+  approverExists: boolean;
 }
 
 /** Sign-in details an admin can share. */

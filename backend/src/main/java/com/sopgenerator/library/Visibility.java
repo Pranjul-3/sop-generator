@@ -1,10 +1,11 @@
 package com.sopgenerator.library;
 
 /**
- * Who besides the owner can see an SOP (only the owner can edit, delete or change this):
+ * Who besides the owner and the approver can see an APPROVED SOP (drafts, submitted and rejected
+ * SOPs are never shown to anyone else). Only the owner can change this.
  * <ul>
- *   <li>Author's SOP: PRIVATE = admins; PUBLIC = all authors and admins.</li>
- *   <li>Admin's SOP: PRIVATE = nobody else; PUBLIC = all admins (not authors).</li>
+ *   <li>PRIVATE: nobody else.</li>
+ *   <li>PUBLIC: an author's SOP is shared with all authors and admins; an admin's SOP with admins only.</li>
  * </ul>
  */
 public enum Visibility {

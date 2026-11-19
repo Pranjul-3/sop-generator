@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, type ReactNode } from 'react';
 import { CircleCheck, ExternalLink, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { TEXT } from '../../../shared/config/constants';
 import { EmptyState, SegmentedControl, revealAccordion, type SegmentedItem } from '../../../shared/ui';
@@ -6,7 +6,13 @@ import type { LearnSearchHit, SopContent } from '../../../shared/types/sop';
 import { SectionCount } from './SectionCount';
 import { sectionDomId, sectionSummaries } from './sopSections';
 
-type InspectorTab = 'outline' | 'sources' | 'checks';
+export type InspectorTab = 'outline' | 'sources' | 'checks' | 'comments';
+
+/** The comments tab, for the owner and the approver. */
+export interface InspectorComments {
+  badge: ReactNode;
+  panel: ReactNode;
+}
 
 interface Props {
   content: SopContent;
@@ -14,7 +20,14 @@ interface Props {
   warnings: readonly string[];
   /** DOM id of the section currently in view (scroll-spy). */
   activeSectionId: string | null;
+  tab: InspectorTab;
+  onTabChange: (tab: InspectorTab) => void;
+  /** Absent: no comments tab. */
+  comments?: InspectorComments;
 }
+
+/** The tab to open first: checks when there are warnings, otherwise the outline. */
+export const initialInspectorTab = (warnings: readonly string[]): InspectorTab => (warnings.length > 0 ? 'checks' : 'outline');
 
 const hostOf = (url: string): string => {
   try {
@@ -24,10 +37,9 @@ const hostOf = (url: string): string => {
   }
 };
 
-/** Side inspector: outline, sources and checks, always visible next to the editor. */
-export function ReviewInspector({ content, sources, warnings, activeSectionId }: Props) {
+/** Side inspector: outline, sources, checks and review comments, always visible next to the editor. */
+export function ReviewInspector({ content, sources, warnings, activeSectionId, tab, onTabChange, comments }: Props) {
   const idPrefix = useId();
-  const [tab, setTab] = useState<InspectorTab>(warnings.length > 0 ? 'checks' : 'outline');
   const R = TEXT.reviewPage;
   const sections = sectionSummaries(content);
 
@@ -39,12 +51,13 @@ export function ReviewInspector({ content, sources, warnings, activeSectionId }:
       label: R.tabChecks,
       badge: warnings.length > 0 ? <span className="segmented__warn">{warnings.length}</span> : <CircleCheck size={13} className="segmented__ok" aria-hidden="true" />,
     },
+    ...(comments ? [{ value: 'comments' as const, label: TEXT.comments.tab, badge: comments.badge }] : []),
   ];
 
   return (
     <section className="inspector" aria-label={R.inspectorLabel}>
       <div className="inspector__tabs">
-        <SegmentedControl items={tabs} value={tab} onChange={setTab} ariaLabel={R.inspectorLabel} idPrefix={idPrefix} />
+        <SegmentedControl items={tabs} value={tab} onChange={onTabChange} ariaLabel={R.inspectorLabel} idPrefix={idPrefix} />
       </div>
 
       <div className="inspector__body" role="tabpanel" id={`${idPrefix}-panel-${tab}`} aria-labelledby={`${idPrefix}-tab-${tab}`}>
@@ -90,6 +103,8 @@ export function ReviewInspector({ content, sources, warnings, activeSectionId }:
             </ul>
           </div>
         )}
+
+        {tab === 'comments' && comments?.panel}
 
         {tab === 'checks' &&
           (warnings.length === 0 ? (

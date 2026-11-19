@@ -1,49 +1,51 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Clock, Download, FileDown, FilePlus2, FileText, Globe, Lock, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, CircleX, FilePlus2, FileText, Hourglass, Layers, PencilLine, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { TEXT } from '../../../shared/config/constants';
 import { LIBRARY_CONFIG } from '../../../shared/config/library.config';
 import { ROUTES, sopPath } from '../../../shared/config/routes.config';
-import { formatDateTime, formatRelative } from '../../../shared/lib/time';
-import {
-  Avatar,
-  Button,
-  CardGrid,
-  Chip,
-  DropdownMenu,
-  IconBadge,
-  IconButton,
-  ItemCard,
-  ListBoard,
-  Page,
-  Pagination,
-  SearchInput,
-  SegmentedControl,
-  SkeletonCards,
-  TitleBar,
-  Tooltip,
-  TruncatedText,
-  useConfirm,
-  type SegmentedItem,
-} from '../../../shared/ui';
+import { APPROVER_STATUS_FILTERS, OWNER_STATUS_FILTERS, type StatusFilter } from '../../../shared/config/workflow.config';
+import { savedSopApi } from '../../../shared/api/savedSopApi';
+import { errorMessage } from '../../../shared/lib/errors';
+import { Button, Chip, IconBadge, ListBoard, Page, Pagination, SearchInput, SegmentedControl, SkeletonCards, TitleBar, useConfirm, type SegmentedItem } from '../../../shared/ui';
+import { useToast } from '../../../shared/ui/toast/useToast';
 import type { SavedSopSummary } from '../../../shared/types/sop';
 import { useSavedSopList, type LibraryScope } from '../hooks/useSavedSopList';
+import { useSopExport } from '../hooks/useSopExport';
+import { CloneModal } from './CloneModal';
+import { SopDetailsPanel } from './library/SopDetailsPanel';
+import { SopRow } from './library/SopRow';
 
 const SCOPE_ID = 'sop-scope';
+const FILTER_ID = 'sop-status';
+const FILTER_ICON: Record<StatusFilter, LucideIcon> = { DRAFT: PencilLine, SUBMITTED: Hourglass, REJECTED: CircleX, APPROVED: BadgeCheck, ALL: Layers };
+
+interface Props {
+  /** The approver reviews others' SOPs and creates none. */
+  isApprover: boolean;
+}
 
 /**
- * Saved SOPs as one board: search and scope on top, a grid of small cards, paging at the bottom.
- * Clicking a card opens the SOP in the editor; each card can also be downloaded or deleted.
+ * Saved SOPs as a list: search, whose SOPs and status filters on top; one line per SOP with a
+ * status-coloured edge; clicking a line shows its details (review decision, comments, actions) beside it.
  */
-/** isAdmin: the signed-in user is an admin (only used to explain who can see your public SOPs). */
-export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
+export function SopListPage({ isApprover }: Props) {
   const L = TEXT.library;
+  const W = TEXT.workflow;
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const list = useSavedSopList();
-  const { remove, scope, download, downloadingId, deletingId } = list;
-  // Everyone = other people's shared SOPs, so the owner is worth showing there.
-  const showOwner = scope === 'everyone';
+  const toast = useToast();
+  const list = useSavedSopList(isApprover);
+  const { remove, scope, deletingId } = list;
+  const { exporting, exportAs } = useSopExport();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [cloneSource, setCloneSource] = useState<SavedSopSummary | null>(null);
+  const [cloning, setCloning] = useState(false);
+  const selected = list.rows.find((row) => row.id === selectedId) ?? null;
+  const showOwner = isApprover || scope === 'everyone';
+  const canCreate = !isApprover;
+  // Other people's SOPs are always approved: no status filter there.
+  const filters = isApprover ? APPROVER_STATUS_FILTERS : scope === 'mine' ? OWNER_STATUS_FILTERS : null;
 
   const open = useCallback((sop: SavedSopSummary) => void navigate(sopPath(sop.id)), [navigate]);
 
@@ -51,119 +53,80 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
     async (sop: SavedSopSummary) => {
       const ok = await confirm({ title: L.deleteConfirmTitle, message: L.deleteConfirmBody(sop.sopName), confirmLabel: L.delete, tone: 'danger', icon: Trash2 });
       if (ok) {
+        setSelectedId(null);
         await remove(sop);
       }
     },
     [confirm, remove, L],
   );
 
+  const handleClone = async (name: string) => {
+    if (!cloneSource) {
+      return;
+    }
+    setCloning(true);
+    try {
+      const copy = await savedSopApi.clone(cloneSource.id, name.trim());
+      toast.success(W.cloned(copy.document.metadata.sopName));
+      void navigate(sopPath(copy.id));
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setCloning(false);
+    }
+  };
+
   const scopeItems: readonly SegmentedItem<LibraryScope>[] = [
     { value: 'mine', label: L.scopeMine, icon: FileText },
     { value: 'everyone', label: L.scopeEveryone, icon: Users },
   ];
+  const filterItems: readonly SegmentedItem<StatusFilter>[] = (filters ?? []).map((value) => ({
+    value,
+    label: value === 'ALL' ? W.filterAll : W.status[value],
+    icon: FILTER_ICON[value],
+  }));
 
-  const body = list.isLoading && list.rows.length === 0 ? (
-    <SkeletonCards />
-  ) : list.rows.length === 0 ? (
-    <div className="library__empty">
-      <IconBadge icon={FileText} tone="neutral" size="lg" />
-      <span>{list.hasSearch ? L.noMatches : scope === 'everyone' ? L.emptyShared : L.empty}</span>
-      {!list.hasSearch && scope === 'mine' && (
-        <Button icon={FilePlus2} onClick={() => void navigate(ROUTES.generate)}>
-          {L.newSop}
-        </Button>
-      )}
-    </div>
-  ) : (
-    <CardGrid busy={list.isLoading}>
-      {list.rows.map((sop) => (
-        <ItemCard
-          key={sop.id}
-          icon={<IconBadge icon={FileText} />}
-          actions={
-            <>
-              <DropdownMenu
-                align="end"
-                trigger={({ buttonProps }) => (
-                  <IconButton icon={Download} label={L.downloadSop(sop.sopName)} showTooltip size="sm" loading={downloadingId === sop.id} {...buttonProps} />
-                )}
-                items={[
-                  { label: L.downloadPdf, description: L.downloadPdfHint, icon: FileDown, onSelect: () => void download(sop, 'pdf') },
-                  { label: L.downloadDocx, description: L.downloadDocxHint, icon: FileText, onSelect: () => void download(sop, 'docx') },
-                ]}
-              />
-              {sop.mine && (
-                <IconButton
-                  icon={Trash2}
-                  label={L.deleteSop(sop.sopName)}
-                  variant="danger"
-                  showTooltip
-                  size="sm"
-                  loading={deletingId === sop.id}
-                  onClick={() => void handleDelete(sop)}
-                />
-              )}
-            </>
-          }
-          title={
-            <button type="button" className="sop-card__name" aria-label={L.openSop(sop.sopName)} onClick={() => open(sop)}>
-              <TruncatedText text={sop.sopName} lines={2} />
-            </button>
-          }
-          description={sop.task ? <TruncatedText text={sop.task} placement="bottom" /> : undefined}
-          onOpen={() => open(sop)}
-          footerStart={
-            <>
-              <Tooltip text={L.numberTip} interactive={false} compact>
-                <span className="sop-card__number">{L.number(sop.sopNumber)}</span>
-              </Tooltip>
-              {sop.clientName && (
-                <>
-                  <span className="sop-card__sep" aria-hidden="true">·</span>
-                  <Fact icon={Building2} tip={L.client(sop.clientName)}>
-                    {sop.clientName}
-                  </Fact>
-                </>
-              )}
-            </>
-          }
-          footerEnd={
-            <>
-              <Fact
-                icon={sop.visibility === 'PUBLIC' ? Globe : Lock}
-                tip={sop.mine ? TEXT.visibility.explain(sop.visibility, isAdmin) : TEXT.visibility.viewOnlyTip(sop.ownerEmail)}
-              >
-                {sop.visibility === 'PUBLIC' ? TEXT.visibility.public : TEXT.visibility.private}
-              </Fact>
-              {showOwner && (
-                <Tooltip text={L.owner(sop.ownerEmail)} interactive={false} compact>
-                  <span className="sop-card__owner">
-                    <Avatar name={sop.ownerEmail} size={20} tone="soft" />
-                    <span className="sr-only">{L.owner(sop.ownerEmail)}</span>
-                  </span>
-                </Tooltip>
-              )}
-              <Fact icon={Clock} tip={L.editedTip(formatDateTime(sop.updatedAt))}>
-                {formatRelative(sop.updatedAt)}
-              </Fact>
-            </>
-          }
-        />
-      ))}
-    </CardGrid>
-  );
+  const body =
+    list.isLoading && list.rows.length === 0 ? (
+      <SkeletonCards />
+    ) : list.rows.length === 0 ? (
+      <div className="library__empty">
+        <IconBadge icon={FileText} tone="neutral" size="lg" />
+        <span>{list.hasSearch ? L.noMatches : isApprover ? L.emptyForApproval : scope === 'everyone' ? L.emptyShared : L.empty}</span>
+        {!list.hasSearch && canCreate && scope === 'mine' && (
+          <Button icon={FilePlus2} onClick={() => void navigate(ROUTES.generate)}>
+            {L.newSop}
+          </Button>
+        )}
+      </div>
+    ) : (
+      <ul className={`sop-list ${list.isLoading ? 'sop-list--busy' : ''}`}>
+        {list.rows.map((sop) => (
+          <SopRow
+            key={sop.id}
+            sop={sop}
+            selected={sop.id === selectedId}
+            showOwner={showOwner}
+            isApprover={isApprover}
+            onSelect={() => setSelectedId((current) => (current === sop.id ? null : sop.id))}
+          />
+        ))}
+      </ul>
+    );
 
   return (
     <Page
       bodyScroll={false}
       header={
         <TitleBar
-          title={L.title}
-          subtitle={L.subtitle}
+          title={isApprover ? L.approverTitle : L.title}
+          subtitle={isApprover ? L.approverSubtitle : L.subtitle}
           actions={
-            <Button icon={FilePlus2} onClick={() => void navigate(ROUTES.generate)}>
-              {L.newSop}
-            </Button>
+            canCreate ? (
+              <Button icon={FilePlus2} onClick={() => void navigate(ROUTES.generate)}>
+                {L.newSop}
+              </Button>
+            ) : undefined
           }
         />
       }
@@ -174,11 +137,30 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
             <div className="library__search">
               <SearchInput value={list.query} onChange={list.setQuery} placeholder={L.search} />
             </div>
-            <SegmentedControl items={scopeItems} value={scope} onChange={list.setScope} ariaLabel={L.scopeLabel} idPrefix={SCOPE_ID} />
+            {!isApprover && (
+              <SegmentedControl items={scopeItems} value={scope} onChange={list.setScope} ariaLabel={L.scopeLabel} idPrefix={SCOPE_ID} />
+            )}
+            {filters && (
+              <SegmentedControl items={filterItems} value={list.statusFilter} onChange={list.setStatusFilter} ariaLabel={W.filterLabel} idPrefix={FILTER_ID} />
+            )}
             <span className="library__count" aria-live="polite">
               <Chip tone="neutral">{L.count(list.total)}</Chip>
             </span>
           </>
+        }
+        aside={
+          selected ? (
+            <SopDetailsPanel
+              sop={selected}
+              exporting={exporting?.id === selected.id ? exporting.format : null}
+              deleting={deletingId === selected.id}
+              onOpen={() => open(selected)}
+              onExport={(format) => void exportAs(selected.id, format)}
+              onClone={() => setCloneSource(selected)}
+              onDelete={() => void handleDelete(selected)}
+              onClose={() => setSelectedId(null)}
+            />
+          ) : undefined
         }
         footer={
           list.total > 0 ? (
@@ -193,23 +175,15 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
           ) : undefined
         }
       >
-        <div id={`${SCOPE_ID}-panel-${scope}`} role="tabpanel">
-          {body}
-        </div>
+        {body}
       </ListBoard>
+      <CloneModal
+        open={cloneSource !== null}
+        sourceName={cloneSource?.sopName ?? ''}
+        busy={cloning}
+        onClone={(name) => void handleClone(name)}
+        onClose={() => setCloneSource(null)}
+      />
     </Page>
-  );
-}
-
-/** One fact in a card footer: icon + short value; the tooltip says what it is. */
-function Fact({ icon: Icon, tip, children }: { icon: LucideIcon; tip: string; children: string }) {
-  return (
-    <Tooltip text={tip} interactive={false} compact>
-      <span className="sop-card__fact">
-        <Icon size={13} aria-hidden="true" />
-        <span className="sr-only">{tip}: </span>
-        <span>{children}</span>
-      </span>
-    </Tooltip>
   );
 }

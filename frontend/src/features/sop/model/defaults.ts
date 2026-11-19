@@ -7,17 +7,12 @@ export const createEmptyMetadataInput = (): SopMetadataInput => ({
   sopNumber: '',
   clientName: '',
   issue: '1.0',
-  // Empty: the backend uses the approval date, or today (see SopDates).
-  effectiveDate: null,
   classification: DEFAULT_CLASSIFICATION,
   ownerName: '',
   ownerTitle: '',
-  approverName: '',
-  approverTitle: '',
   author: '',
-  // Owner date starts as today; approval and effective dates start empty.
+  // The owner date starts as today; the approval details are added when the SOP is approved.
   ownerDate: todayIso(),
-  approverDate: null,
   category: '',
   subcategory: '',
 });

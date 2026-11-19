@@ -195,6 +195,7 @@ lowercase letter, a number and a special character.
 
 Then:
 1. Open **Users** (tab at the top of the page) → **Add User**: your real email, role **Admin**.
+   Add the **Approver** the same way (role Approver, with their designation).
 2. Click **Copy Details** to copy your sign-in details.
 3. Sign out (top right), sign in as yourself, and delete `admin@example.com`.
 
@@ -207,11 +208,19 @@ use **Login Details** on their row (or **Reset Password** there).
 
 1. **Task**: describe what the SOP should cover, or click **Use an Example**.
 2. **SOP Details**: SOP Number, Client Name and SOP Name are required. The ✨ button in SOP Name
-   suggests a name from the task.
+   suggests a name from the task; the check button confirms the name is not used by another of
+   your SOPs. **Generate SOP** stays disabled until everything required is filled and the name is checked.
 3. Click **Generate SOP**. It takes about 30–60 seconds; progress shows on the right.
 4. Review and edit the sections. Changes save automatically ("All changes saved" at the top).
-5. **Download PDF** or **Download DOCX** (company template).
-6. Find every SOP again under **My SOPs**: search, open to keep editing, or delete.
+5. Click **Submit for Approval**. The approver approves it (their name, designation and the date
+   are printed in the SOP) or rejects it with a reason; then edit it and submit again.
+6. Once approved: **Download PDF** or **Download DOCX** (company template). To change an approved
+   SOP, use **Clone** (a new draft with a new name).
+7. Find every SOP again under **My SOPs**: search, open, or delete.
+
+**Approver:** an admin adds one user with the role **Approver** (with a designation, for example
+Quality Manager) on the Users page. There can be only one. The approver cannot create SOPs; they see
+the submitted SOPs and approve or reject them.
 
 Avoid typing confidential client details into the task box.
 

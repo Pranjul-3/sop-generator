@@ -30,8 +30,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestPropertySource(properties = {
     "security.enabled=true",
     "security.roles-claim=realm_access.roles",
-    "security.allowed-roles=sop-author,sop-admin",
+    "security.allowed-roles=sop-author,sop-admin,sop-approver",
     "security.admin-role=sop-admin",
+    "security.author-roles=sop-author,sop-admin",
     "spring.security.oauth2.resourceserver.jwt.issuer-uri=http://localhost:1/realms/test"
 })
 class ApiSecurityTest {
@@ -65,6 +66,16 @@ class ApiSecurityTest {
         mvc.perform(get("/api/v1/admin/users").with(jwt().authorities(
                         new SimpleGrantedAuthority("ROLE_sop-author"), new SimpleGrantedAuthority("ROLE_sop-admin"))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void approverCanSignInButNotCreateSops() throws Exception {
+        var approver = jwt().authorities(new SimpleGrantedAuthority("ROLE_sop-approver"));
+        mvc.perform(get("/api/v1/me").with(approver)).andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/sop/generate").with(approver))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/users").with(approver)).andExpect(status().isForbidden());
     }
 
     @Test
