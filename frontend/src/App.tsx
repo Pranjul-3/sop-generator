@@ -66,13 +66,14 @@ export function App() {
           path={ROUTES.generate}
           element={
             <GeneratePage
+              isAdmin={isAdmin}
               isGenerating={generation.isGenerating}
               elapsedSeconds={generation.elapsedSeconds}
               onGenerate={(request) => void generation.generate(request)}
             />
           }
         />
-        <Route path={ROUTES.sop} element={<SavedSopPage />} />
+        <Route path={ROUTES.sop} element={<SavedSopPage isAdmin={isAdmin} />} />
         <Route
           path={ROUTES.users}
           element={isAdmin && currentUser ? <UsersPage currentUserEmail={currentUser.email} /> : <ForbiddenPage />}

@@ -84,6 +84,9 @@ ai:
     json-mode: ${OPENAI_COMPAT_JSON_MODE:true}
     # Retries when a free service is busy (HTTP 503) or rate-limited (HTTP 429).
     max-retries: ${OPENAI_COMPAT_MAX_RETRIES:3}
+    # Fast, light model for short answers (SOP name suggestions). Empty = use the normal models.
+    quick-model: ${OPENAI_COMPAT_QUICK_MODEL:gemini-flash-lite-latest}
+    quick-max-tokens: ${OPENAI_COMPAT_QUICK_MAX_TOKENS:1024}
 
 learn:
   mcp-url: ${LEARN_MCP_URL:https://learn.microsoft.com/api/mcp}

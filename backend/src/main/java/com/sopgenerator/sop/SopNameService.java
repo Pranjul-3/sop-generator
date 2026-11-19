@@ -37,7 +37,7 @@ public class SopNameService {
 
     public String suggest(String context) {
         long started = System.nanoTime();
-        String reply = aiProvider.complete(new AiRequest(systemPrompt, "Task: " + context.strip()));
+        String reply = aiProvider.complete(AiRequest.quick(systemPrompt, "Task: " + context.strip()));
         String name = clean(reply);
         log.info("SOP name suggested in {} ms ({} chars)", (System.nanoTime() - started) / 1_000_000, name.length());
         if (name.isBlank()) {

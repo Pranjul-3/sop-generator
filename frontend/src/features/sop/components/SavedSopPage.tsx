@@ -8,10 +8,11 @@ import { useSavedSop } from '../hooks/useSavedSop';
 import { ReviewPage } from './ReviewPage';
 
 /** /sops/:id — loads the saved SOP, shows the editor, and auto-saves edits. */
-export function SavedSopPage() {
+/** isAdmin: the signed-in user is an admin (affects who a public SOP is shared with). */
+export function SavedSopPage({ isAdmin }: { isAdmin: boolean }) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { sop, document, setDocument, status, saveState } = useSavedSop(id);
+  const { sop, document, setDocument, status, saveState, readOnly, changeVisibility, isChangingVisibility } = useSavedSop(id);
   const { exporting, exportAs } = useSopExport();
   const L = TEXT.library;
 
@@ -40,6 +41,12 @@ export function SavedSopPage() {
       sources={sop.sources}
       warnings={sop.warnings}
       saveState={saveState}
+      readOnly={readOnly}
+      ownerEmail={sop.ownerEmail}
+      visibility={sop.visibility}
+      ownerIsAdmin={isAdmin}
+      changingVisibility={isChangingVisibility}
+      onVisibilityChange={(visibility) => void changeVisibility(visibility)}
       onChange={setDocument}
       exporting={exporting}
       onExport={(format) => void exportAs(document, format)}

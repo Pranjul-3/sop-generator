@@ -5,7 +5,8 @@ import { LIBRARY_CONFIG } from '../../../shared/config/library.config';
 import { TEXT } from '../../../shared/config/constants';
 import { errorMessage } from '../../../shared/lib/errors';
 import { pendingSaves } from '../../../shared/lib/pendingSaves';
-import type { SavedSop, SopDocument } from '../../../shared/types/sop';
+import type { SavedSop, SopDocument, Visibility } from '../../../shared/types/sop';
+import { datesInOrder } from '../model/dateRules';
 import type { SaveState } from '../../../shared/ui';
 import { useToast } from '../../../shared/ui/toast/useToast';
 
@@ -107,15 +108,51 @@ export function useSavedSop(id: string) {
     return work;
   }, [id, saveLoop]);
 
+  // Someone else's SOP is view-only: edits are ignored (the fields are read-only anyway).
+  const readOnly = sop !== null && !sop.mine;
+
   const setDocument = useCallback(
     (next: SopDocument) => {
+      if (readOnly) {
+        return;
+      }
       setDocumentState(next);
-      pendingRef.current = next;
       setSaveState('unsaved');
       window.clearTimeout(timerRef.current);
+      const { metadata } = next;
+      if (!datesInOrder({ owner: metadata.owner.date, approval: metadata.approver.date, effective: metadata.effectiveDate })) {
+        // The server would reject it; wait until the dates are fixed (the fields show what is wrong).
+        pendingRef.current = null;
+        return;
+      }
+      pendingRef.current = next;
       timerRef.current = window.setTimeout(() => void flush(), LIBRARY_CONFIG.autosaveDelayMs);
     },
-    [flush],
+    [flush, readOnly],
+  );
+
+  const [isChangingVisibility, setIsChangingVisibility] = useState(false);
+
+  /** Owner only. Saves pending edits first, so the version stays in step. */
+  const changeVisibility = useCallback(
+    async (visibility: Visibility) => {
+      if (!sop || readOnly || visibility === sop.visibility) {
+        return;
+      }
+      setIsChangingVisibility(true);
+      try {
+        await flush();
+        const saved = await savedSopApi.setVisibility(id, visibility);
+        versionRef.current = saved.version;
+        setSop((current) => (current ? { ...current, visibility, version: saved.version } : current));
+        toast.success(TEXT.visibility.changed(visibility));
+      } catch (error) {
+        toast.error(errorMessage(error));
+      } finally {
+        setIsChangingVisibility(false);
+      }
+    },
+    [sop, readOnly, flush, id, toast],
   );
 
   useEffect(() => {
@@ -144,5 +181,5 @@ export function useSavedSop(id: string) {
     };
   }, [flush, id]);
 
-  return { sop, document, setDocument, status, saveState };
+  return { sop, document, setDocument, status, saveState, readOnly, changeVisibility, isChangingVisibility };
 }

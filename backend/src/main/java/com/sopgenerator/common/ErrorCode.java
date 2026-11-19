@@ -17,7 +17,11 @@ public enum ErrorCode {
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "This user no longer exists."),
     CANNOT_DELETE_SELF(HttpStatus.BAD_REQUEST, "You cannot delete your own account."),
     CANNOT_RESET_SELF(HttpStatus.BAD_REQUEST, "You cannot reset your own password here. Use Account Settings instead."),
+    DATE_IN_PAST(HttpStatus.BAD_REQUEST, "Dates cannot be in the past. Choose today or a later date."),
+    EFFECTIVE_NEEDS_APPROVAL(HttpStatus.BAD_REQUEST, "An SOP can only take effect once it is approved. Set the approval date first."),
+    DATE_ORDER(HttpStatus.BAD_REQUEST, "Check the dates: the owner date must be on or before the approval date, and the effective date on or after it."),
     SOP_NOT_FOUND(HttpStatus.NOT_FOUND, "This SOP does not exist or was deleted."),
+    SOP_READ_ONLY(HttpStatus.FORBIDDEN, "Only the owner can change this SOP. You can view and download it."),
     SOP_CHANGED(HttpStatus.CONFLICT, "This SOP was changed somewhere else (another tab?). Reload it to see the latest version."),
     USER_DIRECTORY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "User management is not available. Check the login server."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");

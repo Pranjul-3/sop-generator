@@ -5,6 +5,7 @@ import type { LabelPosition } from '../../config/form.config';
 import { OptionList } from '../overlay/popover/OptionList';
 import { useListNavigation } from '../overlay/popover/useListNavigation';
 import { usePopover } from '../overlay/popover/usePopover';
+import { useReadOnly } from './ReadOnlyContext';
 import { FieldShell, describedBy } from './FieldShell';
 
 export interface SelectOption<V extends string> {
@@ -13,6 +14,8 @@ export interface SelectOption<V extends string> {
   /** Short explanation shown under the label in the list. */
   description?: string;
   icon?: LucideIcon;
+  /** Extra class for the icon, e.g. to colour it. */
+  iconClassName?: string;
 }
 
 export interface SelectProps<V extends string> {
@@ -46,6 +49,7 @@ export function Select<V extends string>({
   required,
   disabled,
 }: SelectProps<V>) {
+  const readOnly = useReadOnly();
   const id = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -102,7 +106,7 @@ export function Select<V extends string>({
         id={id}
         type="button"
         className={`field-control field-control--select ${selected ? '' : 'field-control--placeholder'}`}
-        disabled={disabled}
+        disabled={disabled || readOnly}
         aria-haspopup="listbox"
         aria-expanded={popover.isOpen}
         aria-controls={`${id}-list`}
@@ -120,7 +124,7 @@ export function Select<V extends string>({
           }
         }}
       >
-        {selected?.icon && <selected.icon size={15} className="field-control__icon" aria-hidden="true" />}
+        {selected?.icon && <selected.icon size={15} className={`field-control__icon ${selected.iconClassName ?? ''}`} aria-hidden="true" />}
         <span className="field-control__value">{selected ? selected.label : placeholder}</span>
       </button>
       {popover.isOpen && (
@@ -133,6 +137,7 @@ export function Select<V extends string>({
             label: option.label,
             description: option.description,
             icon: option.icon,
+            iconClassName: option.iconClassName,
             selected: option.value === value,
           }))}
           activeIndex={nav.activeIndex}

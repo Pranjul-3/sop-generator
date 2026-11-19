@@ -1,0 +1,12 @@
+# Scripts that run inside Linux containers or with bash need LF line endings, even when the
+# repository is checked out on Windows (core.autocrlf=true would otherwise add CR and break them).
+*.sh        text eol=lf
+backend/mvnw text eol=lf
+# Windows scripts keep CRLF.
+*.cmd       text eol=crlf
+*.bat       text eol=crlf
+*.ps1       text eol=crlf
+# Binary files.
+*.docx      binary
+*.jpg       binary
+*.png       binary

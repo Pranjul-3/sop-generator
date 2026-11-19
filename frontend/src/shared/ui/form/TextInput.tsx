@@ -5,6 +5,7 @@ import { IconButton } from '../button/IconButton';
 import type { LabelPosition } from '../../config/form.config';
 import { INPUT_RULES, sanitizeInput, type InputRule } from '../../lib/inputRules';
 import { useToast } from '../toast/useToast';
+import { useReadOnly } from './ReadOnlyContext';
 import { FieldShell, describedBy } from './FieldShell';
 
 export type TextInputType = 'text' | 'email' | 'password' | 'date' | 'url' | 'tel';
@@ -60,6 +61,7 @@ export function TextInput({
   ...rest
 }: TextInputProps) {
   const id = useId();
+  const readOnly = useReadOnly();
   const [revealed, setRevealed] = useState(false);
   const toast = useToast();
 
@@ -77,7 +79,7 @@ export function TextInput({
   const isPassword = type === 'password';
   const meta = showCount && maxLength ? TEXT.ui.characterCount(value.length, maxLength) : undefined;
 
-  const actionButton = action ? (
+  const actionButton = action && !readOnly ? (
     <IconButton
       icon={action.icon}
       label={action.label}
@@ -133,6 +135,7 @@ export function TextInput({
         aria-describedby={describedBy(id, hint, shownError)}
         onChange={(e) => handleChange(e.target.value)}
         {...rest}
+        readOnly={readOnly || rest.readOnly}
       />
     </FieldShell>
   );

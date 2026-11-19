@@ -33,7 +33,8 @@ public class OpenAiCompatibleProvider implements AiProvider {
     private static final String COMPLETIONS_PATH = "/chat/completions";
     private static final String FINISH_TRUNCATED = "length";
     private static final double TEMPERATURE = 0.2;
-    private static final Duration RETRY_BASE_DELAY = Duration.ofSeconds(5);
+    /** Wait before going round the model list again (multiplied by the round number). */
+    private static final Duration RETRY_BASE_DELAY = Duration.ofSeconds(3);
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleProvider.class);
 
     private final AiProperties.OpenAiCompatible config;
@@ -53,20 +54,25 @@ public class OpenAiCompatibleProvider implements AiProvider {
     public String complete(AiRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("temperature", TEMPERATURE);
-        body.put("max_tokens", config.maxTokens());
+        body.put("max_tokens", request.quick() ? config.quickMaxTokens() : config.maxTokens());
         body.put("messages", List.of(
                 Map.of("role", "system", "content", request.systemPrompt()),
                 Map.of("role", "user", "content", request.userPrompt())));
-        if (config.jsonMode()) {
+        // Short answers are plain text; JSON mode is only for the full SOP.
+        if (config.jsonMode() && !request.quick()) {
             body.put("response_format", Map.of("type", "json_object"));
         }
-        List<String> models = config.modelsInOrder();
+        List<String> models = request.quick() ? config.quickModelsInOrder() : config.modelsInOrder();
+        // Quick requests try each model once; full requests may go round again (config.maxRetries()).
+        int attempts = request.quick() ? models.size() : Math.max(config.maxRetries() + 1, models.size());
         HttpStatusCodeException lastBusy = null;
-        for (int attempt = 0; attempt <= config.maxRetries(); attempt++) {
-            // Rotate through the fallback models, so a busy model does not block every retry.
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            // A busy model is replaced by the next one at once; wait only when every model has been
+            // tried and the list starts again (waits grow with each round).
             String model = models.get(attempt % models.size());
-            if (attempt > 0) {
-                pause(RETRY_BASE_DELAY.multipliedBy(attempt));
+            int round = attempt / models.size();
+            if (round > 0 && attempt % models.size() == 0) {
+                pause(RETRY_BASE_DELAY.multipliedBy(round));
             }
             try {
                 body.put("model", model);
@@ -78,7 +84,7 @@ public class OpenAiCompatibleProvider implements AiProvider {
                 }
                 lastBusy = ex;
                 log.warn("AI model {} busy ({}), attempt {} of {}", model, ex.getStatusCode().value(), attempt + 1,
-                        config.maxRetries() + 1);
+                        attempts);
             } catch (RestClientException ex) {
                 throw new AppException(ErrorCode.AI_PROVIDER_FAILED, "AI service call failed: " + ex.getMessage(), ex);
             }

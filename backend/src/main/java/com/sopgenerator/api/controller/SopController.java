@@ -56,8 +56,9 @@ public class SopController {
         CurrentUser user = CurrentUser.from(authentication);
         log.info("SOP generation requested by {}", user.email());
         GeneratedSop generated = generationService.generate(request);
-        SavedSop saved = library.saveGenerated(generated, request.context().strip(), user);
-        return new GenerateSopResponse(saved.id(), saved.version(), saved.document(), saved.sources(), saved.warnings());
+        SavedSop saved = library.saveGenerated(generated, request.context().strip(), request.visibility(), user);
+        return new GenerateSopResponse(saved.id(), saved.version(), saved.document(), saved.sources(), saved.warnings(),
+                saved.visibility());
     }
 
     @PostMapping("/suggest-name")

@@ -48,7 +48,7 @@ public class MetadataWriter {
             }
             DocxText.replaceAll(paragraph, SOP_NUMBER, meta.sopNumber());
             DocxText.replaceAll(paragraph, CLIENT, meta.clientName());
-            DocxText.replaceAll(paragraph, COVER_DATE, "Date: " + DocxFormat.coverDate(meta.effectiveDate()));
+            DocxText.replaceAll(paragraph, COVER_DATE, "Date: " + DocxFormat.coverDate(documentDate(meta)));
         }
         writeLabelledValues(doc, meta);
         writeRevisionHistory(doc, meta.revisions());
@@ -123,10 +123,21 @@ public class MetadataWriter {
     private static void writeFooters(XWPFDocument doc, SopMetadata meta) {
         for (XWPFFooter footer : doc.getFooterList()) {
             DocxText.replaceAllDeep(footer, FOOTER_REVISION, "Revision No. (" + meta.issue() + ")");
-            DocxText.replaceAllDeep(footer, FOOTER_DATE, "Date: " + DocxFormat.tableDate(meta.effectiveDate()));
+            DocxText.replaceAllDeep(footer, FOOTER_DATE, "Date: " + DocxFormat.tableDate(documentDate(meta)));
             DocxText.replaceAllDeep(footer, CLASSIFICATION, meta.classification());
-            DocxText.replaceAllDeep(footer, COPYRIGHT_YEAR, String.valueOf(meta.effectiveDate().getYear()));
+            DocxText.replaceAllDeep(footer, COPYRIGHT_YEAR, String.valueOf(documentDate(meta).getYear()));
         }
+    }
+
+    /**
+     * Date for the cover and footers: the effective date once approved, before that the owner
+     * date (when the SOP was prepared). The "Effective Date" row itself stays empty until then.
+     */
+    private static java.time.LocalDate documentDate(SopMetadata meta) {
+        if (meta.effectiveDate() != null) {
+            return meta.effectiveDate();
+        }
+        return meta.owner().date() != null ? meta.owner().date() : java.time.LocalDate.now();
     }
 
     private static void removeHighlight(XWPFParagraph paragraph) {

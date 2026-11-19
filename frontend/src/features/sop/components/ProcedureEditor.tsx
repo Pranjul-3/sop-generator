@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { TEXT } from '../../../shared/config/constants';
-import { Button, IconButton, LinesField, TextArea, TextInput } from '../../../shared/ui';
+import { Button, IconButton, LinesField, TextArea, TextInput, useReadOnly } from '../../../shared/ui';
 import type { ProcedureSection, ProcedureStep } from '../../../shared/types/sop';
 import { removeAt, replaceAt } from '../model/listOps';
 
@@ -12,6 +12,7 @@ interface Props {
 }
 
 export function ProcedureEditor({ sections, onChange }: Props) {
+  const readOnly = useReadOnly();
   const updateSection = (index: number, section: ProcedureSection) => onChange(replaceAt(sections, index, section));
 
   return (
@@ -24,7 +25,7 @@ export function ProcedureEditor({ sections, onChange }: Props) {
               value={section.title}
               onChange={(title) => updateSection(sIndex, { ...section, title })}
             />
-            <IconButton icon={Trash2} label={TEXT.editor.remove} variant="danger" showTooltip onClick={() => onChange(removeAt(sections, sIndex))} />
+            {!readOnly && <IconButton icon={Trash2} label={TEXT.editor.remove} variant="danger" showTooltip onClick={() => onChange(removeAt(sections, sIndex))} />}
           </div>
 
           {section.steps.map((step, stepIndex) => {
@@ -39,13 +40,13 @@ export function ProcedureEditor({ sections, onChange }: Props) {
                     rows={2}
                     onChange={(text) => updateStep({ ...step, text })}
                   />
-                  <IconButton
+                  {!readOnly && <IconButton
                     icon={Trash2}
                     label={TEXT.editor.remove}
                     variant="danger"
                     showTooltip
                     onClick={() => updateSection(sIndex, { ...section, steps: removeAt(section.steps, stepIndex) })}
-                  />
+                  />}
                 </div>
                 <LinesField label={TEXT.editor.substeps} items={step.substeps} onChange={(substeps) => updateStep({ ...step, substeps })} />
                 <TextInput
@@ -57,14 +58,14 @@ export function ProcedureEditor({ sections, onChange }: Props) {
             );
           })}
 
-          <Button variant="ghost" size="sm" icon={Plus} onClick={() => updateSection(sIndex, { ...section, steps: [...section.steps, emptyStep()] })}>
+          {!readOnly && (<Button variant="ghost" size="sm" icon={Plus} onClick={() => updateSection(sIndex, { ...section, steps: [...section.steps, emptyStep()] })}>
             {TEXT.editor.addStep}
-          </Button>
+          </Button>)}
         </div>
       ))}
-      <Button variant="ghost" size="sm" icon={Plus} onClick={() => onChange([...sections, { title: '', steps: [emptyStep()] }])}>
+      {!readOnly && (<Button variant="ghost" size="sm" icon={Plus} onClick={() => onChange([...sections, { title: '', steps: [emptyStep()] }])}>
         {TEXT.editor.addPhase}
-      </Button>
+      </Button>)}
     </div>
   );
 }

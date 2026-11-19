@@ -163,6 +163,27 @@ Other settings, such as the number of sources, the content limits, the excluded 
 
 ---
 
+## Share it with a link (Cloudflare quick tunnel)
+
+`share.sh` gives the running app a temporary public HTTPS link, so someone else can use it from
+their own browser. macOS; needs `brew install cloudflared`.
+
+```bash
+./dev.sh          # terminal 1: start the app
+./share.sh        # terminal 2: prints https://<random-words>.trycloudflare.com
+```
+
+- Add the person on the **Users** page first; only invited users can sign in.
+- The link works while `./dev.sh`, `./share.sh` and the laptop are running. It changes on every start.
+- Press Ctrl+C in terminal 2 to stop sharing; the link is removed from Keycloak again.
+- How it works: the Vite dev server serves the app, the API (`/api`) and Keycloak (`/realms`,
+  `/resources`) from one address, and the tunnel exposes that address. Keycloak names its issuer
+  after the visitor's address, so the backend accepts this realm from any host and trusts tokens
+  by their signature (keys fetched from the local Keycloak; see `JwtDecoderConfig`).
+- `share.sh` signs in to the Keycloak admin console (`KEYCLOAK_ADMIN_USER` / `KEYCLOAK_ADMIN_PASSWORD`
+  in `.env`, default `admin` / `admin-change-me`) to allow the link as a sign-in redirect.
+- AI requests from the link use this laptop's AI provider (Claude Code login or API key).
+
 ## Database (saved SOPs)
 
 Every generated SOP is saved as a draft in **PostgreSQL** (Docker service `postgres`), and edits on

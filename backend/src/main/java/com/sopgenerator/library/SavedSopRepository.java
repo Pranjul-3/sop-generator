@@ -18,11 +18,22 @@ public interface SavedSopRepository extends JpaRepository<SavedSopEntity, UUID> 
              or lower(s.ownerEmail) like concat('%', :search, '%'))
             """;
 
-    /** One user's SOPs. `search` must already be lower-case. */
+    /**
+     * Other people's SOPs the viewer may see (see Visibility):
+     * authors' public SOPs to everyone, authors' private SOPs to admins, admins' public SOPs to admins.
+     */
+    String SHARED_WITH_VIEWER = """
+            s.ownerId <> :viewerId
+            and ((s.ownerAdmin = false and (s.visibility = com.sopgenerator.library.Visibility.PUBLIC or :viewerAdmin = true))
+                 or (s.ownerAdmin = true and s.visibility = com.sopgenerator.library.Visibility.PUBLIC and :viewerAdmin = true))
+            """;
+
+    /** The viewer's own SOPs (public and private). `search` must already be lower-case. */
     @Query("select s from SavedSopEntity s where s.ownerId = :ownerId and " + MATCHES)
     Page<SavedSopEntity> searchOwn(@Param("ownerId") String ownerId, @Param("search") String search, Pageable pageable);
 
-    /** Everyone's SOPs (admins). `search` must already be lower-case. */
-    @Query("select s from SavedSopEntity s where " + MATCHES)
-    Page<SavedSopEntity> searchAll(@Param("search") String search, Pageable pageable);
+    /** Other people's SOPs shared with the viewer (never the viewer's own). `search` must be lower-case. */
+    @Query("select s from SavedSopEntity s where " + SHARED_WITH_VIEWER + " and " + MATCHES)
+    Page<SavedSopEntity> searchShared(@Param("viewerId") String viewerId, @Param("viewerAdmin") boolean viewerAdmin,
+                                      @Param("search") String search, Pageable pageable);
 }

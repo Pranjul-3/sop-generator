@@ -1,5 +1,6 @@
 package com.sopgenerator.sop;
 
+import com.sopgenerator.domain.Classification;
 import com.sopgenerator.api.dto.SopMetadataInput;
 import com.sopgenerator.domain.SopMetadata;
 import java.time.Clock;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 public class SopMetadataFactory {
 
     static final String DEFAULT_ISSUE = "1.0";
-    static final String DEFAULT_CLASSIFICATION = "C1-Restricted - Internal";
+    static final String DEFAULT_CLASSIFICATION = Classification.DEFAULT.label();
     static final String INITIAL_REVISION_NOTE = "Initial draft";
 
     private final Clock clock;
@@ -26,7 +27,8 @@ public class SopMetadataFactory {
     }
 
     public SopMetadata create(SopMetadataInput input, String suggestedSopName) {
-        LocalDate effectiveDate = input.effectiveDate() != null ? input.effectiveDate() : LocalDate.now(clock);
+        SopDates.Resolved dates = SopDates.resolve(input.ownerDate(), input.approverDate(), input.effectiveDate(), LocalDate.now(clock));
+        LocalDate effectiveDate = dates.effective();
         String issue = orDefault(input.issue(), DEFAULT_ISSUE);
         return new SopMetadata(
                 orDefault(input.sopName(), orDefault(suggestedSopName, "Standard Operating Procedure")),
@@ -35,10 +37,13 @@ public class SopMetadataFactory {
                 issue,
                 effectiveDate,
                 orDefault(input.classification(), DEFAULT_CLASSIFICATION),
-                new SopMetadata.Signatory(orDefault(input.ownerName(), ""), orDefault(input.ownerTitle(), ""), null),
-                new SopMetadata.Signatory(orDefault(input.approverName(), ""), orDefault(input.approverTitle(), ""), null),
+                new SopMetadata.Signatory(orDefault(input.ownerName(), ""), orDefault(input.ownerTitle(), ""), dates.owner()),
+                new SopMetadata.Signatory(orDefault(input.approverName(), ""), orDefault(input.approverTitle(), ""), dates.approval()),
                 List.of(new SopMetadata.Revision(issue, effectiveDate, INITIAL_REVISION_NOTE,
-                        orDefault(input.author(), ""))));
+                        orDefault(input.author(), ""))),
+                orDefault(input.category(), ""),
+                // A subcategory without a category is dropped (validation rejects it earlier anyway).
+                orDefault(input.category(), "").isEmpty() ? "" : orDefault(input.subcategory(), ""));
     }
 
     private static String orDefault(String value, String fallback) {

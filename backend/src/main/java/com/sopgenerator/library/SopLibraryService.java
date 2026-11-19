@@ -26,8 +26,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Saved SOPs. Everyone sees and edits their own; admins can also list, open, edit and delete
- * everyone's. An SOP someone may not see is reported as "not found", so IDs reveal nothing.
+ * Saved SOPs. The owner sees, edits, deletes and shares (public/private) their own SOPs. Others
+ * may only open and download the SOPs shared with them (see {@link Visibility}). An SOP someone
+ * may not see is reported as "not found", so IDs reveal nothing.
  */
 @Service
 public class SopLibraryService {
@@ -56,40 +57,45 @@ public class SopLibraryService {
 
     /** Saves a freshly generated SOP as the user's draft. */
     @Transactional
-    public SavedSop saveGenerated(GeneratedSop generated, String task, CurrentUser user) {
+    public SavedSop saveGenerated(GeneratedSop generated, String task, Visibility visibility, CurrentUser user) {
         Instant now = clock.instant();
-        SavedSopEntity entity = new SavedSopEntity(UUID.randomUUID(), user.id(), user.email(), task, now);
+        SavedSopEntity entity = new SavedSopEntity(UUID.randomUUID(), user.id(), user.email(), isAdmin(user),
+                visibility == null ? Visibility.DEFAULT : visibility, task, now);
         applyDocument(entity, generated.document(), now);
         entity.setReviewData(toJson(generated.sources()), toJson(generated.warnings()));
         SavedSopEntity saved = repository.saveAndFlush(entity);
-        log.info("SOP {} saved for {}", saved.getId(), user.email());
-        return toSavedSop(saved);
+        log.info("SOP {} saved for {} ({})", saved.getId(), user.email(), saved.getVisibility());
+        return toSavedSop(saved, user);
     }
 
-    /** One page, newest first. `everyone` is honoured only for admins. */
+    /**
+     * One page, newest first. `everyone=false`: the user's own SOPs. `everyone=true`: other people's
+     * SOPs shared with the user, never their own.
+     */
     @Transactional(readOnly = true)
     public SavedSopPage list(CurrentUser user, String search, int page, int size, boolean everyone) {
         String query = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
         PageRequest pageRequest = PageRequest.of(page, size, NEWEST_FIRST);
-        Page<SavedSopEntity> result = everyone && isAdmin(user)
-                ? repository.searchAll(query, pageRequest)
+        Page<SavedSopEntity> result = everyone
+                ? repository.searchShared(user.id(), isAdmin(user), query, pageRequest)
                 : repository.searchOwn(user.id(), query, pageRequest);
         List<SavedSopSummary> items = result.getContent().stream()
                 .map(e -> new SavedSopSummary(e.getId(), e.getSopNumber(), e.getSopName(), e.getClientName(),
-                        SavedSopSummary.preview(e.getTask()), e.getOwnerEmail(), e.getCreatedAt(), e.getUpdatedAt()))
+                        SavedSopSummary.preview(e.getTask()), e.getOwnerEmail(), e.getVisibility(), isOwner(e, user),
+                        e.getCreatedAt(), e.getUpdatedAt()))
                 .toList();
         return new SavedSopPage(items, result.getTotalElements(), page, size);
     }
 
     @Transactional(readOnly = true)
     public SavedSop get(UUID id, CurrentUser user) {
-        return toSavedSop(findVisible(id, user));
+        return toSavedSop(findVisible(id, user), user);
     }
 
     /** Saves edits. Fails with SOP_CHANGED when the SOP was saved elsewhere since `version`. */
     @Transactional
     public SavedVersion update(UUID id, UpdateSopRequest request, CurrentUser user) {
-        SavedSopEntity entity = findVisible(id, user);
+        SavedSopEntity entity = findOwned(id, user);
         if (entity.getVersion() != request.version()) {
             throw new AppException(ErrorCode.SOP_CHANGED,
                     "SOP " + id + " is at version " + entity.getVersion() + ", edit was based on " + request.version());
@@ -103,17 +109,54 @@ public class SopLibraryService {
         }
     }
 
+    /** Public or private; owner only. */
+    @Transactional
+    public SavedVersion changeVisibility(UUID id, Visibility visibility, CurrentUser user) {
+        SavedSopEntity entity = findOwned(id, user);
+        entity.setVisibility(visibility, clock.instant());
+        SavedSopEntity saved = repository.saveAndFlush(entity);
+        log.info("SOP {} is now {} (by {})", id, visibility, user.email());
+        return new SavedVersion(saved.getVersion(), saved.getUpdatedAt());
+    }
+
     @Transactional
     public void delete(UUID id, CurrentUser user) {
-        SavedSopEntity entity = findVisible(id, user);
+        SavedSopEntity entity = findOwned(id, user);
         repository.delete(entity);
         log.info("SOP {} deleted by {}", id, user.email());
     }
 
     private SavedSopEntity findVisible(UUID id, CurrentUser user) {
         return repository.findById(id)
-                .filter(entity -> entity.getOwnerId().equals(user.id()) || isAdmin(user))
+                .filter(entity -> canView(entity, user))
                 .orElseThrow(() -> new AppException(ErrorCode.SOP_NOT_FOUND, "SOP " + id + " not visible to " + user.email()));
+    }
+
+    /** For changes: not visible = not found; visible but someone else's = read-only. */
+    private SavedSopEntity findOwned(UUID id, CurrentUser user) {
+        SavedSopEntity entity = findVisible(id, user);
+        if (!isOwner(entity, user)) {
+            throw new AppException(ErrorCode.SOP_READ_ONLY, "SOP " + id + " belongs to " + entity.getOwnerEmail()
+                    + "; " + user.email() + " may only view it");
+        }
+        return entity;
+    }
+
+    /** The rules in {@link Visibility}; must match SavedSopRepository.SHARED_WITH_VIEWER. */
+    static boolean canView(SavedSopEntity sop, String viewerId, boolean viewerAdmin) {
+        if (sop.getOwnerId().equals(viewerId)) {
+            return true;
+        }
+        boolean shared = sop.getVisibility() == Visibility.PUBLIC;
+        return sop.isOwnerAdmin() ? shared && viewerAdmin : shared || viewerAdmin;
+    }
+
+    private boolean canView(SavedSopEntity sop, CurrentUser user) {
+        return canView(sop, user.id(), isAdmin(user));
+    }
+
+    private static boolean isOwner(SavedSopEntity sop, CurrentUser user) {
+        return sop.getOwnerId().equals(user.id());
     }
 
     private boolean isAdmin(CurrentUser user) {
@@ -125,12 +168,12 @@ public class SopLibraryService {
         entity.setContent(metadata.sopNumber(), metadata.sopName(), metadata.clientName(), toJson(document), now);
     }
 
-    private SavedSop toSavedSop(SavedSopEntity e) {
+    private SavedSop toSavedSop(SavedSopEntity e, CurrentUser user) {
         return new SavedSop(e.getId(), e.getVersion(), e.getTask(),
                 fromJson(e.getDocumentJson(), SopDocument.class),
                 fromJson(e.getSourcesJson(), SOURCES),
                 fromJson(e.getWarningsJson(), WARNINGS),
-                e.getOwnerEmail(), e.getCreatedAt(), e.getUpdatedAt());
+                e.getOwnerEmail(), e.getVisibility(), isOwner(e, user), e.getCreatedAt(), e.getUpdatedAt());
     }
 
     private String toJson(Object value) {

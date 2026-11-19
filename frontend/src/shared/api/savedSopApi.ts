@@ -1,5 +1,5 @@
-import type { SavedSop, SavedSopPage, SavedVersion, SopDocument } from '../types/sop';
-import { deleteRequest, getJson, putJson, putJsonKeepalive } from './httpClient';
+import type { SavedSop, SavedSopPage, SavedVersion, SopDocument, Visibility } from '../types/sop';
+import { deleteRequest, getJson, patchJson, putJson, putJsonKeepalive } from './httpClient';
 
 const BASE = '/api/v1/sops';
 
@@ -8,7 +8,7 @@ export interface SavedSopQuery {
   /** Zero-based. */
   page: number;
   size: number;
-  /** All users' SOPs (admins only; ignored for others). */
+  /** false: your own SOPs. true: other people's SOPs shared with you (never your own). */
   everyone: boolean;
 }
 
@@ -25,5 +25,8 @@ export const savedSopApi = {
   /** Last-chance save while the page closes; false when it could not be sent (see putJsonKeepalive). */
   saveOnExit: (id: string, document: SopDocument, version: number, maxBytes: number): boolean =>
     putJsonKeepalive(`${BASE}/${encodeURIComponent(id)}`, { document, version }, maxBytes),
+  /** Owner only. Returns the new version (send it with the next save). */
+  setVisibility: (id: string, visibility: Visibility): Promise<SavedVersion> =>
+    patchJson<SavedVersion>(`${BASE}/${encodeURIComponent(id)}/visibility`, { visibility }),
   remove: (id: string): Promise<void> => deleteRequest(`${BASE}/${encodeURIComponent(id)}`),
 };

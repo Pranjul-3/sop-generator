@@ -93,6 +93,15 @@ export async function putJson<TResponse>(path: string, body: unknown): Promise<T
   return (await response.json()) as TResponse;
 }
 
+export async function patchJson<TResponse>(path: string, body: unknown): Promise<TResponse> {
+  const response = await send(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return (await response.json()) as TResponse;
+}
+
 /**
  * PUT that the browser finishes even if the page is closing (fetch keepalive). Synchronous, no
  * response is read. Browsers cap keepalive bodies (about 64 KB), so larger bodies are not sent.

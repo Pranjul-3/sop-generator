@@ -1,5 +1,8 @@
 # SOP Generator: setup from scratch
 
+> **Windows, or setting up with an AI assistant?** Follow [SETUP-WINDOWS.md](SETUP-WINDOWS.md): step-by-step,
+> with a check after each step and a troubleshooting table.
+
 This guide installs everything on a laptop that has nothing installed yet, then starts the app.
 Follow **either** the macOS part **or** the Windows part. Copy each command, paste it into the
 terminal, press **Enter**, and wait until it finishes before the next one.

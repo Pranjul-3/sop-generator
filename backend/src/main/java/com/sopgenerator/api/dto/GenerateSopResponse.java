@@ -4,6 +4,7 @@ import com.sopgenerator.domain.LearnSearchHit;
 import com.sopgenerator.domain.SopDocument;
 import java.util.List;
 import java.util.UUID;
+import com.sopgenerator.library.Visibility;
 
 /**
  * The generated SOP (already saved as a draft), the sources it was based on, and warnings
@@ -13,4 +14,5 @@ import java.util.UUID;
  * @param version current version; send it back when saving edits
  */
 public record GenerateSopResponse(
-        UUID id, long version, SopDocument document, List<LearnSearchHit> sources, List<String> warnings) {}
+        UUID id, long version, SopDocument document, List<LearnSearchHit> sources, List<String> warnings,
+        Visibility visibility) {}

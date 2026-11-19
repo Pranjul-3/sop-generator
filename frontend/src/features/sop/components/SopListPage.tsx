@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Clock, Download, FileDown, FilePlus2, FileText, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { Building2, Clock, Download, FileDown, FilePlus2, FileText, Globe, Lock, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { TEXT } from '../../../shared/config/constants';
 import { LIBRARY_CONFIG } from '../../../shared/config/library.config';
 import { ROUTES, sopPath } from '../../../shared/config/routes.config';
@@ -35,13 +35,15 @@ const SCOPE_ID = 'sop-scope';
  * Saved SOPs as one board: search and scope on top, a grid of small cards, paging at the bottom.
  * Clicking a card opens the SOP in the editor; each card can also be downloaded or deleted.
  */
+/** isAdmin: the signed-in user is an admin (only used to explain who can see your public SOPs). */
 export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
   const L = TEXT.library;
   const navigate = useNavigate();
   const confirm = useConfirm();
   const list = useSavedSopList();
   const { remove, scope, download, downloadingId, deletingId } = list;
-  const showOwner = isAdmin && scope === 'everyone';
+  // Everyone = other people's shared SOPs, so the owner is worth showing there.
+  const showOwner = scope === 'everyone';
 
   const open = useCallback((sop: SavedSopSummary) => void navigate(sopPath(sop.id)), [navigate]);
 
@@ -65,8 +67,8 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
   ) : list.rows.length === 0 ? (
     <div className="library__empty">
       <IconBadge icon={FileText} tone="neutral" size="lg" />
-      <span>{list.hasSearch ? L.noMatches : L.empty}</span>
-      {!list.hasSearch && (
+      <span>{list.hasSearch ? L.noMatches : scope === 'everyone' ? L.emptyShared : L.empty}</span>
+      {!list.hasSearch && scope === 'mine' && (
         <Button icon={FilePlus2} onClick={() => void navigate(ROUTES.generate)}>
           {L.newSop}
         </Button>
@@ -90,15 +92,17 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
                   { label: L.downloadDocx, description: L.downloadDocxHint, icon: FileText, onSelect: () => void download(sop, 'docx') },
                 ]}
               />
-              <IconButton
-                icon={Trash2}
-                label={L.deleteSop(sop.sopName)}
-                variant="danger"
-                showTooltip
-                size="sm"
-                loading={deletingId === sop.id}
-                onClick={() => void handleDelete(sop)}
-              />
+              {sop.mine && (
+                <IconButton
+                  icon={Trash2}
+                  label={L.deleteSop(sop.sopName)}
+                  variant="danger"
+                  showTooltip
+                  size="sm"
+                  loading={deletingId === sop.id}
+                  onClick={() => void handleDelete(sop)}
+                />
+              )}
             </>
           }
           title={
@@ -125,6 +129,12 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
           }
           footerEnd={
             <>
+              <Fact
+                icon={sop.visibility === 'PUBLIC' ? Globe : Lock}
+                tip={sop.mine ? TEXT.visibility.explain(sop.visibility, isAdmin) : TEXT.visibility.viewOnlyTip(sop.ownerEmail)}
+              >
+                {sop.visibility === 'PUBLIC' ? TEXT.visibility.public : TEXT.visibility.private}
+              </Fact>
               {showOwner && (
                 <Tooltip text={L.owner(sop.ownerEmail)} interactive={false} compact>
                   <span className="sop-card__owner">
@@ -164,9 +174,7 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
             <div className="library__search">
               <SearchInput value={list.query} onChange={list.setQuery} placeholder={L.search} />
             </div>
-            {isAdmin && (
-              <SegmentedControl items={scopeItems} value={scope} onChange={list.setScope} ariaLabel={L.scopeLabel} idPrefix={SCOPE_ID} />
-            )}
+            <SegmentedControl items={scopeItems} value={scope} onChange={list.setScope} ariaLabel={L.scopeLabel} idPrefix={SCOPE_ID} />
             <span className="library__count" aria-live="polite">
               <Chip tone="neutral">{L.count(list.total)}</Chip>
             </span>
@@ -185,7 +193,7 @@ export function SopListPage({ isAdmin }: { isAdmin: boolean }) {
           ) : undefined
         }
       >
-        <div id={`${SCOPE_ID}-panel-${scope}`} role={isAdmin ? 'tabpanel' : undefined}>
+        <div id={`${SCOPE_ID}-panel-${scope}`} role="tabpanel">
           {body}
         </div>
       </ListBoard>

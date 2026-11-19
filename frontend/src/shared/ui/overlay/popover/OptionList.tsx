@@ -8,6 +8,8 @@ export interface OptionListItem {
   label: string;
   description?: string;
   icon?: LucideIcon;
+  /** Extra class for the icon, e.g. to colour it. */
+  iconClassName?: string;
   tone?: 'default' | 'danger';
   /** Shows a check mark (selects). */
   selected?: boolean;
@@ -76,7 +78,7 @@ export function OptionList({
         onKeyDown={onKeyDown}
         onMouseLeave={() => onActiveChange(-1)}
       >
-        {items.map(({ key, label, description, icon: Icon, tone = 'default', selected }, index) => (
+        {items.map(({ key, label, description, icon: Icon, iconClassName, tone = 'default', selected }, index) => (
           <div
             key={key}
             id={itemId(index)}
@@ -94,7 +96,7 @@ export function OptionList({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onSelect(index)}
           >
-            {Icon && <Icon size={16} className="option-list__icon" aria-hidden="true" />}
+            {Icon && <Icon size={16} className={`option-list__icon ${iconClassName ?? ''}`} aria-hidden="true" />}
             <span className="option-list__text">
               <span className="option-list__label">{label}</span>
               {description && <span className="option-list__description">{description}</span>}

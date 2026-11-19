@@ -55,7 +55,12 @@ class SopLibraryServiceTest {
     }
 
     private SavedSopEntity stored(String ownerId) throws Exception {
-        SavedSopEntity entity = new SavedSopEntity(UUID.randomUUID(), ownerId, ownerId + "@x.com", "task", Instant.EPOCH);
+        return stored(ownerId, false, Visibility.PRIVATE);
+    }
+
+    private SavedSopEntity stored(String ownerId, boolean ownerAdmin, Visibility visibility) throws Exception {
+        SavedSopEntity entity = new SavedSopEntity(UUID.randomUUID(), ownerId, ownerId + "@x.com", ownerAdmin, visibility,
+                "task", Instant.EPOCH);
         entity.setContent("12", "Reset MFA", "Contoso", DOCUMENT_JSON, Instant.EPOCH);
         entity.setReviewData("[]", "[]");
         return entity;
@@ -66,25 +71,65 @@ class SopLibraryServiceTest {
         when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
         SavedSop saved = service.saveGenerated(
                 new GeneratedSop(document(), List.of(new LearnSearchHit("Doc", "https://learn.microsoft.com/x", "")), List.of("check")),
-                "Reset MFA methods", alice);
+                "Reset MFA methods", null, alice);
 
         assertThat(saved.ownerEmail()).isEqualTo("alice@malomatia.com");
         assertThat(saved.document().metadata().sopName()).isEqualTo("Reset MFA");
         assertThat(saved.sources()).hasSize(1);
         assertThat(saved.warnings()).containsExactly("check");
         assertThat(saved.createdAt()).isEqualTo(Instant.parse("2026-11-05T10:00:00Z"));
+        assertThat(saved.visibility()).isEqualTo(Visibility.PRIVATE);
+        assertThat(saved.mine()).isTrue();
     }
 
     @Test
-    void othersCannotSeeAnSopButAdminsCan() throws Exception {
-        SavedSopEntity alicesSop = stored("alice-id");
+    void visibilityRules() throws Exception {
+        // owner type, visibility -> [other author, admin]
+        assertThat(view(false, Visibility.PRIVATE)).containsExactly(false, true);
+        assertThat(view(false, Visibility.PUBLIC)).containsExactly(true, true);
+        assertThat(view(true, Visibility.PRIVATE)).containsExactly(false, false);
+        assertThat(view(true, Visibility.PUBLIC)).containsExactly(false, true);
+        // the owner always sees their own
+        SavedSopEntity own = stored("me", true, Visibility.PRIVATE);
+        assertThat(SopLibraryService.canView(own, "me", true)).isTrue();
+    }
+
+    private java.util.List<Boolean> view(boolean ownerAdmin, Visibility visibility) throws Exception {
+        SavedSopEntity sop = stored("owner", ownerAdmin, visibility);
+        return java.util.List.of(SopLibraryService.canView(sop, "other-author", false), SopLibraryService.canView(sop, "other-admin", true));
+    }
+
+    @Test
+    void othersMayViewButNotChange() throws Exception {
+        SavedSopEntity alicesSop = stored("alice-id", false, Visibility.PUBLIC);
         when(repository.findById(alicesSop.getId())).thenReturn(Optional.of(alicesSop));
 
-        assertThat(service.get(alicesSop.getId(), alice).task()).isEqualTo("task");
-        assertThat(service.get(alicesSop.getId(), admin).task()).isEqualTo("task");
-        assertThatThrownBy(() -> service.get(alicesSop.getId(), bob))
+        assertThat(service.get(alicesSop.getId(), bob).mine()).isFalse();
+        assertThat(service.get(alicesSop.getId(), alice).mine()).isTrue();
+        assertThatThrownBy(() -> service.delete(alicesSop.getId(), bob))
+                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.SOP_READ_ONLY));
+        assertThatThrownBy(() -> service.update(alicesSop.getId(), new UpdateSopRequest(document(), 0), admin))
+                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.SOP_READ_ONLY));
+        assertThatThrownBy(() -> service.changeVisibility(alicesSop.getId(), Visibility.PRIVATE, admin))
+                .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.SOP_READ_ONLY));
+    }
+
+    @Test
+    void privateSopIsNotFoundForOthers() throws Exception {
+        SavedSopEntity adminsPrivate = stored("admin-id", true, Visibility.PRIVATE);
+        when(repository.findById(adminsPrivate.getId())).thenReturn(Optional.of(adminsPrivate));
+        CurrentUser otherAdmin = new CurrentUser("admin2-id", "a2@x.com", "A2", List.of("sop-author", "sop-admin"));
+        assertThatThrownBy(() -> service.get(adminsPrivate.getId(), otherAdmin))
                 .isInstanceOfSatisfying(AppException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.SOP_NOT_FOUND));
-        assertThatThrownBy(() -> service.delete(alicesSop.getId(), bob)).isInstanceOf(AppException.class);
+    }
+
+    @Test
+    void ownerCanChangeVisibility() throws Exception {
+        SavedSopEntity sop = stored("alice-id");
+        when(repository.findById(sop.getId())).thenReturn(Optional.of(sop));
+        when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        service.changeVisibility(sop.getId(), Visibility.PUBLIC, alice);
+        assertThat(sop.getVisibility()).isEqualTo(Visibility.PUBLIC);
     }
 
     @Test
@@ -105,14 +150,18 @@ class SopLibraryServiceTest {
     }
 
     @Test
-    void listsOwnSopsUnlessAdminAsksForEveryone() {
+    void mineListsOwnAndEveryoneListsOthersSharedSops() {
         when(repository.searchOwn(anyString(), anyString(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
-        when(repository.searchAll(anyString(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        when(repository.searchShared(anyString(), org.mockito.ArgumentMatchers.anyBoolean(), anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
 
-        service.list(bob, " MFA ", 0, 10, true);
+        service.list(bob, " MFA ", 0, 10, false);
         verify(repository).searchOwn(eq("bob-id"), eq("mfa"), any(Pageable.class));
 
+        service.list(bob, "", 0, 10, true);
+        verify(repository).searchShared(eq("bob-id"), eq(false), eq(""), any(Pageable.class));
+
         service.list(admin, "", 0, 10, true);
-        verify(repository).searchAll(eq(""), any(Pageable.class));
+        verify(repository).searchShared(eq("admin-id"), eq(true), eq(""), any(Pageable.class));
     }
 }

@@ -39,6 +39,8 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin-change-me}
       KC_HEALTH_ENABLED: "true"
+      # Behind the dev server / tunnel: build links from the visitor's address and https (X-Forwarded-*).
+      KC_PROXY_HEADERS: xforwarded
       # Users, roles and sessions live in PostgreSQL (database "keycloak"), not the built-in dev database.
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak

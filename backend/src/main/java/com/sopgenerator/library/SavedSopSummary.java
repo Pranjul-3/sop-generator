@@ -6,11 +6,12 @@ import java.util.UUID;
 /**
  * One row of the saved SOP list.
  *
+ * @param mine the current user owns it (only owners may edit or delete)
  * @param task the task description, cut to {@link #TASK_PREVIEW_LENGTH} characters (shown on hover)
  */
 public record SavedSopSummary(
         UUID id, String sopNumber, String sopName, String clientName, String task, String ownerEmail,
-        Instant createdAt, Instant updatedAt) {
+        Visibility visibility, boolean mine, Instant createdAt, Instant updatedAt) {
 
     public static final int TASK_PREVIEW_LENGTH = 300;
 

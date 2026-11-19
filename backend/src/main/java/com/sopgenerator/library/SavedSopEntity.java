@@ -2,6 +2,8 @@ package com.sopgenerator.library;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -43,6 +45,14 @@ public class SavedSopEntity {
     @Column(name = "warnings_json", nullable = false, columnDefinition = "text")
     private String warningsJson;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility", nullable = false, length = 10)
+    private Visibility visibility = Visibility.DEFAULT;
+
+    /** The owner was an admin when the SOP was created (see Visibility). */
+    @Column(name = "owner_is_admin", nullable = false)
+    private boolean ownerAdmin;
+
     /** Optimistic locking: a save with an old version is rejected (e.g. two tabs editing). */
     @Version
     @Column(name = "version", nullable = false)
@@ -58,10 +68,13 @@ public class SavedSopEntity {
         // for JPA
     }
 
-    public SavedSopEntity(UUID id, String ownerId, String ownerEmail, String task, Instant now) {
+    public SavedSopEntity(UUID id, String ownerId, String ownerEmail, boolean ownerAdmin, Visibility visibility,
+                          String task, Instant now) {
         this.id = id;
         this.ownerId = ownerId;
         this.ownerEmail = ownerEmail;
+        this.ownerAdmin = ownerAdmin;
+        this.visibility = visibility == null ? Visibility.DEFAULT : visibility;
         this.task = task;
         this.createdAt = now;
         this.updatedAt = now;
@@ -73,6 +86,11 @@ public class SavedSopEntity {
         this.sopName = clip(sopName, 200);
         this.clientName = clip(clientName, 200);
         this.documentJson = documentJson;
+        this.updatedAt = now;
+    }
+
+    public void setVisibility(Visibility visibility, Instant now) {
+        this.visibility = visibility;
         this.updatedAt = now;
     }
 
@@ -96,6 +114,8 @@ public class SavedSopEntity {
     public String getDocumentJson() { return documentJson; }
     public String getSourcesJson() { return sourcesJson; }
     public String getWarningsJson() { return warningsJson; }
+    public Visibility getVisibility() { return visibility; }
+    public boolean isOwnerAdmin() { return ownerAdmin; }
     public long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

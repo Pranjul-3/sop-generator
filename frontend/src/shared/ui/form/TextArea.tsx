@@ -3,6 +3,7 @@ import { TEXT } from '../../config/constants';
 import type { LabelPosition } from '../../config/form.config';
 import { sanitizeInput } from '../../lib/inputRules';
 import { useToast } from '../toast/useToast';
+import { useReadOnly } from './ReadOnlyContext';
 import { FieldShell, describedBy } from './FieldShell';
 
 export interface TextAreaProps
@@ -38,6 +39,7 @@ export function TextArea({
   className = '',
   ...rest
 }: TextAreaProps) {
+  const readOnly = useReadOnly();
   const id = useId();
   const toast = useToast();
   const meta = showCount && maxLength ? TEXT.ui.characterCount(value.length, maxLength) : undefined;
@@ -74,6 +76,7 @@ export function TextArea({
         aria-describedby={describedBy(id, hint, error)}
         onChange={(e) => handleChange(e.target.value)}
         {...rest}
+        readOnly={readOnly || rest.readOnly}
       />
     </FieldShell>
   );

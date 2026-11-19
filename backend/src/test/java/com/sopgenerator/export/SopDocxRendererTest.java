@@ -55,4 +55,23 @@ class SopDocxRendererTest {
             assertThat(footers).contains("Revision No. (1.0)", "Date: 05-Nov-2026").doesNotContain("2018 ", "(0.4)");
         }
     }
+
+    @Test
+    void rendersUnapprovedSopWithoutEffectiveDate() throws Exception {
+        var sample = SampleSop.create();
+        var m = sample.metadata();
+        var unapproved = new com.sopgenerator.domain.SopDocument(new com.sopgenerator.domain.SopMetadata(
+                m.sopName(), m.sopNumber(), m.clientName(), m.issue(), null, m.classification(), m.owner(),
+                com.sopgenerator.domain.SopMetadata.Signatory.EMPTY, m.revisions(), m.category(), m.subcategory()),
+                sample.content());
+
+        byte[] docx = renderer.render(unapproved);
+
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            String body = DocxText.allParagraphs(doc).stream().map(XWPFParagraph::getText)
+                    .collect(Collectors.joining("\n"));
+            // Cover falls back to the owner date (05 Nov 2026) while there is no effective date.
+            assertThat(body).contains("Date: 05/Nov/2026");
+        }
+    }
 }

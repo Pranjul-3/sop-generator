@@ -52,7 +52,7 @@ class OpenAiCompatibleProviderTest {
     private OpenAiCompatibleProvider provider(String apiKey) {
         String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1beta/openai/";
         AiProperties properties = new AiProperties("openai-compatible", Duration.ofSeconds(5), null, null,
-                new AiProperties.OpenAiCompatible(baseUrl, apiKey, "test-model", java.util.List.of(), 1000, true, 0));
+                new AiProperties.OpenAiCompatible(baseUrl, apiKey, "test-model", java.util.List.of(), 1000, true, 0, "quick-model", 200));
         return new OpenAiCompatibleProvider(properties, RestClient.builder());
     }
 
@@ -103,12 +103,50 @@ class OpenAiCompatibleProviderTest {
         String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
         AiProperties properties = new AiProperties("openai-compatible", Duration.ofSeconds(5), null, null,
                 new AiProperties.OpenAiCompatible(baseUrl, "k", "test-model", java.util.List.of("backup-model"),
-                        1000, false, 1));
+                        1000, false, 1, null, 0));
 
         String text = new OpenAiCompatibleProvider(properties, RestClient.builder()).complete(new AiRequest("S", "U"));
 
         assertThat(text).isEqualTo("done");
         assertThat(models).containsExactly("test-model", "backup-model");
+    }
+
+    @Test
+    void quickRequestUsesQuickModelSmallLimitAndNoJsonMode() {
+        reply = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"Reset MFA\"}}]}";
+        String text = provider("k").complete(AiRequest.quick("S", "U"));
+
+        assertThat(text).isEqualTo("Reset MFA");
+        assertThat(lastBody.get()).contains("\"model\":\"quick-model\"", "\"max_tokens\":200").doesNotContain("json_object");
+    }
+
+    @Test
+    void switchesToNextModelWithoutWaiting() {
+        java.util.List<String> models = new java.util.concurrent.CopyOnWriteArrayList<>();
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            models.add(body.contains("\"backup-model\"") ? "backup-model" : "test-model");
+            boolean busy = models.size() == 1;
+            byte[] bytes = (busy ? "{\"error\":{\"code\":503}}"
+                    : "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"done\"}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(busy ? 503 : 200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        AiProperties properties = new AiProperties("openai-compatible", Duration.ofSeconds(5), null, null,
+                new AiProperties.OpenAiCompatible(baseUrl, "k", "test-model", java.util.List.of("backup-model"),
+                        1000, false, 3, null, 0));
+
+        long started = System.nanoTime();
+        String text = new OpenAiCompatibleProvider(properties, RestClient.builder()).complete(new AiRequest("S", "U"));
+
+        assertThat(text).isEqualTo("done");
+        assertThat(models).containsExactly("test-model", "backup-model");
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
     }
 
     @Test

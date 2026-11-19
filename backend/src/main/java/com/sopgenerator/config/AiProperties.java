@@ -24,11 +24,27 @@ public record AiProperties(
             List<String> fallbackModels,
             int maxTokens,
             boolean jsonMode,
-            int maxRetries) {
+            int maxRetries,
+            String quickModel,
+            int quickMaxTokens) {
+
+        /** Short answers (SOP names) fit easily; room is left for models that think before answering. */
+        public static final int DEFAULT_QUICK_MAX_TOKENS = 1024;
 
         public OpenAiCompatible {
             fallbackModels = fallbackModels == null ? List.of()
                     : fallbackModels.stream().filter(m -> m != null && !m.isBlank()).map(String::strip).toList();
+            quickMaxTokens = quickMaxTokens > 0 ? quickMaxTokens : DEFAULT_QUICK_MAX_TOKENS;
+        }
+
+        /** Models for short answers: the quick model first (when set), then the normal order. */
+        public List<String> quickModelsInOrder() {
+            return java.util.stream.Stream.concat(
+                            quickModel == null || quickModel.isBlank() ? java.util.stream.Stream.empty()
+                                    : java.util.stream.Stream.of(quickModel.strip()),
+                            modelsInOrder().stream())
+                    .distinct()
+                    .toList();
         }
 
         /** The main model first, then the fallbacks, without duplicates. */

@@ -1,35 +1,51 @@
 import { useState, type FormEvent } from 'react';
-import { ClipboardList, FileBadge, SlidersHorizontal, Sparkles, UserCheck } from 'lucide-react';
+import { BadgeCheck, ClipboardList, FileBadge, SlidersHorizontal, Sparkles, UserCheck } from 'lucide-react';
 import { APP_CONFIG } from '../../../shared/config/app.config';
 import { TEXT } from '../../../shared/config/constants';
 import { Accordion, Button, Chip, Page, PageFooter, TextArea, TextInput, TitleBar, TwoColumn } from '../../../shared/ui';
 import { ExamplePicker } from './ExamplePicker';
 import { isBlank, missingFields } from '../../../shared/lib/validators';
-import type { GenerateSopRequest, SopMetadataInput } from '../../../shared/types/sop';
+import type { GenerateSopRequest, SopMetadataInput, Visibility } from '../../../shared/types/sop';
 import { useToast } from '../../../shared/ui/toast/useToast';
 import { createEmptyMetadataInput } from '../model/defaults';
+import { dateErrors, dateLimits, effectiveLocked } from '../model/dateRules';
 import { useSuggestName } from '../hooks/useSuggestName';
+import { CategoryFields } from './CategoryFields';
+import { ClassificationSelect } from './ClassificationSelect';
 import { GenerationProgress } from './GenerationProgress';
+import { VisibilityField } from './VisibilityField';
 import { HowItWorks } from './HowItWorks';
 
 interface Props {
+  /** The signed-in user is an admin (changes who a public SOP is shared with). */
+  isAdmin: boolean;
   isGenerating: boolean;
   elapsedSeconds: number;
   onGenerate: (request: GenerateSopRequest) => void;
 }
 
-export function GeneratePage({ isGenerating, elapsedSeconds, onGenerate }: Props) {
+export function GeneratePage({ isAdmin, isGenerating, elapsedSeconds, onGenerate }: Props) {
   const toast = useToast();
   const { suggest, isSuggesting } = useSuggestName();
   const [context, setContext] = useState('');
   const [metadata, setMetadata] = useState<SopMetadataInput>(createEmptyMetadataInput);
   const [submitted, setSubmitted] = useState(false);
+  const [visibility, setVisibility] = useState<Visibility>('PRIVATE');
   const P = TEXT.generatePage;
 
   const filled = (...values: readonly string[]) => values.filter((value) => !isBlank(value)).length;
   const taskDone = !isBlank(context);
   const detailsFilled = filled(metadata.sopNumber, metadata.clientName, metadata.sopName);
-  const ownershipFilled = filled(metadata.ownerName, metadata.ownerTitle, metadata.approverName, metadata.approverTitle, metadata.author);
+  const ownerFilled = filled(metadata.ownerName, metadata.ownerTitle, metadata.ownerDate ?? '');
+  const approverFilled = filled(metadata.approverName, metadata.approverTitle, metadata.approverDate ?? '');
+  /** Empty date box = no date (null), so the backend never gets an empty string. */
+  const setDate = (key: 'ownerDate' | 'approverDate' | 'effectiveDate') => (value: string) =>
+    setMetadata((m) => ({
+      ...m,
+      [key]: value || null,
+      // No approval date = not effective either.
+      ...(key === 'approverDate' && !value ? { effectiveDate: null } : {}),
+    }));
   const status = (done: number, total: number, required: boolean) =>
     done === total ? (
       <Chip tone="success">{P.statusComplete}</Chip>
@@ -38,6 +54,11 @@ export function GeneratePage({ isGenerating, elapsedSeconds, onGenerate }: Props
     ) : (
       <Chip tone={required ? 'brand' : 'neutral'}>{required ? P.statusRequired : P.statusOptional}</Chip>
     );
+
+  const dates = { owner: metadata.ownerDate, approval: metadata.approverDate, effective: metadata.effectiveDate };
+  const limits = dateLimits(dates);
+  // Order problems show at once; "past date" can only come from typing, so it shows after submit too.
+  const dateProblems = dateErrors(dates);
 
   const set = (key: keyof SopMetadataInput) => (value: string) => setMetadata((m) => ({ ...m, [key]: value }));
   const missing = (value: string) => (submitted && isBlank(value) ? TEXT.ui.required : undefined);
@@ -55,7 +76,11 @@ export function GeneratePage({ isGenerating, elapsedSeconds, onGenerate }: Props
       toast.error(TEXT.errors.missingFields(missing));
       return;
     }
-    onGenerate({ context: context.trim(), metadata, sourceUrls: [] });
+    if (Object.keys(dateProblems).length > 0) {
+      toast.error(TEXT.dates.fixDates);
+      return;
+    }
+    onGenerate({ context: context.trim(), metadata, sourceUrls: [], visibility });
   };
 
   return (
@@ -128,29 +153,73 @@ export function GeneratePage({ isGenerating, elapsedSeconds, onGenerate }: Props
                 }}
               />
             </div>
+            <VisibilityField value={visibility} onChange={setVisibility} ownerIsAdmin={isAdmin} disabled={isGenerating} />
           </Accordion>
 
           <Accordion
-            title={P.ownershipTitle}
+            title={P.ownerTitleSection}
             icon={UserCheck}
-            description={P.ownershipDescription}
-            complete={ownershipFilled === 5}
-            aside={status(ownershipFilled, 5, false)}
+            description={P.ownerDescription}
+            complete={ownerFilled === 3}
+            aside={status(ownerFilled, 3, false)}
           >
             <div className="grid">
               <TextInput label={TEXT.generate.ownerName} allow="personName" value={metadata.ownerName} onChange={set('ownerName')} />
               <TextInput label={TEXT.generate.ownerTitle} allow="text" value={metadata.ownerTitle} onChange={set('ownerTitle')} />
+              <TextInput
+                label={TEXT.generate.ownerDate}
+                type="date"
+                value={metadata.ownerDate ?? ''}
+                min={limits.owner.min}
+                max={limits.owner.max}
+                hint={TEXT.dates.ownerEmptyHint}
+                error={dateProblems.owner}
+                onChange={setDate('ownerDate')}
+              />
+            </div>
+          </Accordion>
+
+          <Accordion
+            title={P.approvalTitle}
+            icon={BadgeCheck}
+            description={P.approvalDescription}
+            complete={approverFilled === 3}
+            aside={status(approverFilled, 3, false)}
+          >
+            <div className="grid">
               <TextInput label={TEXT.generate.approverName} allow="personName" value={metadata.approverName} onChange={set('approverName')} />
               <TextInput label={TEXT.generate.approverTitle} allow="text" value={metadata.approverTitle} onChange={set('approverTitle')} />
-              <TextInput label={TEXT.generate.author} allow="personName" value={metadata.author} onChange={set('author')} />
+              <TextInput
+                label={TEXT.generate.approverDate}
+                type="date"
+                value={metadata.approverDate ?? ''}
+                min={limits.approval.min}
+                error={dateProblems.approval}
+                onChange={setDate('approverDate')}
+              />
             </div>
           </Accordion>
 
           <Accordion title={P.settingsTitle} icon={SlidersHorizontal} description={P.settingsDescription} aside={<Chip tone="neutral">{P.statusOptional}</Chip>}>
             <div className="grid">
               <TextInput label={TEXT.generate.issue} allow="version" value={metadata.issue} onChange={set('issue')} />
-              <TextInput label={TEXT.generate.effectiveDate} type="date" value={metadata.effectiveDate} onChange={set('effectiveDate')} />
-              <TextInput label={TEXT.generate.classification} allow="text" value={metadata.classification} onChange={set('classification')} />
+              <TextInput
+                label={TEXT.generate.effectiveDate}
+                type="date"
+                value={metadata.effectiveDate ?? ''}
+                min={limits.effective.min}
+                disabled={effectiveLocked(dates)}
+                hint={effectiveLocked(dates) ? TEXT.dates.effectiveLockedHint : TEXT.dates.effectiveEmptyHint}
+                error={dateProblems.effective}
+                onChange={setDate('effectiveDate')}
+              />
+              <TextInput label={TEXT.generate.author} tooltip={TEXT.generate.authorTooltip} allow="personName" value={metadata.author} onChange={set('author')} />
+              <ClassificationSelect value={metadata.classification} onChange={set('classification')} />
+              <CategoryFields
+                category={metadata.category}
+                subcategory={metadata.subcategory}
+                onChange={({ category, subcategory }) => setMetadata((m) => ({ ...m, category, subcategory }))}
+              />
             </div>
           </Accordion>
         </fieldset>

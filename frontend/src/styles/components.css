@@ -523,3 +523,28 @@ textarea.field-control { min-height: 60px; resize: vertical; }
 /* ---------- Truncated text ---------- */
 .truncated-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .truncated-text--lines { display: -webkit-box; -webkit-box-orient: vertical; white-space: normal; }
+
+/* ---------- Classification shields (C0 Public → C4 Top Secret) ---------- */
+.classification-icon { stroke: rgb(0 0 0 / 45%); stroke-width: 1.5; }
+.classification-icon--c0 { fill: #22a34a; }
+.classification-icon--c1 { fill: #3b8fd9; }
+.classification-icon--c2 { fill: #e8a317; }
+.classification-icon--c3 { fill: #f26b1d; }
+.classification-icon--c4 { fill: #b3262d; }
+
+/* ---------- Visibility (Private / Public) ---------- */
+.visibility-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 4px; }
+.visibility-field__label { font-size: 13px; font-weight: 500; color: var(--gray-700); }
+.visibility-field__explain { display: flex; flex-basis: 100%; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--gray-600); }
+.visibility-field__explain svg { flex-shrink: 0; }
+.visibility-field__explain--private svg { color: var(--gray-500); }
+.visibility-field__explain--public svg { color: var(--brand); }
+.visibility-field--compact { display: inline-flex; }
+.segmented--toggle { display: inline-flex; }
+.segmented--toggle .segmented__item { flex: none; padding: 0 12px; }
+.field-control[readonly] { cursor: default; }
+
+/* ---------- Form groups (titled blocks inside a section) ---------- */
+.form-group { display: flex; flex-direction: column; gap: 10px; }
+.form-group + .form-group { padding-top: 14px; border-top: 1px dashed var(--gray-200); }
+.form-group__title { margin: 0; font: var(--type-label-small); letter-spacing: var(--tracking-overline); text-transform: uppercase; color: var(--gray-500); }

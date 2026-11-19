@@ -18,11 +18,16 @@ export interface SopMetadata {
   sopNumber: string;
   clientName: string;
   issue: string;
-  effectiveDate: string;
+  /** Empty (null) until the SOP has an approval date. */
+  effectiveDate: string | null;
   classification: string;
   owner: Signatory;
   approver: Signatory;
   revisions: Revision[];
+  /** Optional; empty when not set. */
+  category: string;
+  /** Optional; only set together with a category. */
+  subcategory: string;
 }
 
 export interface Definition {
@@ -90,18 +95,30 @@ export interface SopMetadataInput {
   sopNumber: string;
   clientName: string;
   issue: string;
-  effectiveDate: string;
+  /** yyyy-mm-dd, or null: then the approval date, or today. */
+  effectiveDate: string | null;
   classification: string;
   ownerName: string;
   ownerTitle: string;
   approverName: string;
   approverTitle: string;
   author: string;
+  /** yyyy-mm-dd, or null for none. */
+  ownerDate: string | null;
+  /** yyyy-mm-dd, or null for none. */
+  approverDate: string | null;
+  category: string;
+  /** Only sent when category is set. */
+  subcategory: string;
 }
+
+/** PRIVATE: owner (+ admins for an author's SOP). PUBLIC: everyone for an author's SOP, admins for an admin's. */
+export type Visibility = 'PUBLIC' | 'PRIVATE';
 
 export interface GenerateSopRequest {
   context: string;
   metadata: SopMetadataInput;
+  visibility: Visibility;
   sourceUrls: string[];
 }
 
@@ -112,6 +129,7 @@ export interface GenerateSopResponse {
   document: SopDocument;
   sources: LearnSearchHit[];
   warnings: string[];
+  visibility: Visibility;
 }
 
 export type ExportFormat = 'docx' | 'pdf';
@@ -131,6 +149,9 @@ export interface SavedSop {
   sources: LearnSearchHit[];
   warnings: string[];
   ownerEmail: string;
+  visibility: Visibility;
+  /** The current user owns it and may edit, delete and share it; others may only view it. */
+  mine: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -144,6 +165,8 @@ export interface SavedSopSummary {
   /** The task description, shortened (shown when hovering the name). */
   task: string;
   ownerEmail: string;
+  visibility: Visibility;
+  mine: boolean;
   createdAt: string;
   updatedAt: string;
 }

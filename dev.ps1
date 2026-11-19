@@ -3,6 +3,21 @@
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EnvFile = Join-Path $Root '.env'
+$Compose = Join-Path $Root 'docker-compose.yml'
+
+# Runs a program quietly and returns whether it succeeded (exit code 0). Windows PowerShell 5.1
+# turns a program's stderr text into a terminating error when output is redirected and
+# $ErrorActionPreference is 'Stop', so it is relaxed here just for the call.
+function Test-Command([scriptblock]$Command) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Command *> $null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
 
 # First run: create .env from the example with a fresh random secret.
 if (-not (Test-Path $EnvFile)) {
@@ -56,17 +71,16 @@ foreach ($tool in 'java', 'node', 'npm', 'docker') {
         Write-Error "$tool was not found. Install it (see SETUP.md), then close and reopen PowerShell."
     }
 }
-docker info *> $null
-if ($LASTEXITCODE -ne 0) { Write-Error 'Docker is not running. Open Docker Desktop, wait until it says running, then try again.' }
+if (-not (Test-Command { docker info })) { Write-Error 'Docker is not running. Open Docker Desktop, wait until it says running, then try again.' }
 
 Write-Host 'Starting the database, login server and PDF converter (Docker)...'
-docker compose -f (Join-Path $Root 'docker-compose.yml') up -d --build
+docker compose -f $Compose up -d --build
+if ($LASTEXITCODE -ne 0) { Write-Error 'docker compose could not start the services (see the messages above).' }
 
 Write-Host 'Waiting for the database...'
 $dbUser = if ($env:DB_USER) { $env:DB_USER } else { 'sopgen' }
 for ($i = 0; $i -lt 30; $i++) {
-    docker compose -f (Join-Path $Root 'docker-compose.yml') exec -T postgres pg_isready -U $dbUser *> $null
-    if ($LASTEXITCODE -eq 0) { break }
+    if (Test-Command { docker compose -f $Compose exec -T postgres pg_isready -U $dbUser }) { break }
     Start-Sleep -Seconds 2
 }
 
@@ -81,10 +95,11 @@ for ($i = 0; $i -lt 60; $i++) {
 $frontend = Join-Path $Root 'frontend'
 if (-not (Test-Path (Join-Path $frontend 'node_modules'))) {
     Write-Host 'Installing web app packages (first run only)...'
-    Push-Location $frontend; npm install --no-fund --no-audit; Pop-Location
+    Push-Location $frontend; npm.cmd install --no-fund --no-audit; Pop-Location
 }
 
 Write-Host 'Starting API on http://localhost:8090 and web app on http://localhost:5173 (two new windows)...'
-Start-Process powershell -ArgumentList '-NoExit', '-Command', "Set-Location '$Root\backend'; .\mvnw.cmd spring-boot:run"
-Start-Process powershell -ArgumentList '-NoExit', '-Command', "Set-Location '$frontend'; npm run dev"
+# npm.cmd (not npm.ps1) and -ExecutionPolicy Bypass: the new windows must not be blocked by script policy.
+Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', "Set-Location '$Root\backend'; .\mvnw.cmd spring-boot:run"
+Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', "Set-Location '$frontend'; npm.cmd run dev"
 Write-Host 'When both windows are ready, open http://localhost:5173'

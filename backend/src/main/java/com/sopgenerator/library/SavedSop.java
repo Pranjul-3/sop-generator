@@ -15,5 +15,8 @@ public record SavedSop(
         List<LearnSearchHit> sources,
         List<String> warnings,
         String ownerEmail,
+        Visibility visibility,
+        /** The current user owns it: may edit, delete and change visibility. Others may only view. */
+        boolean mine,
         Instant createdAt,
         Instant updatedAt) {}

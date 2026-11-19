@@ -1,9 +1,10 @@
 import { useMemo, useRef } from 'react';
-import { FileDown, FileText } from 'lucide-react';
+import { Eye, FileDown, FileText } from 'lucide-react';
 import { TEXT } from '../../../shared/config/constants';
 import { useScrollSpy } from '../../../shared/hooks';
-import { Button, Page, PageFooter, SaveIndicator, TitleBar, type SaveState } from '../../../shared/ui';
-import type { ExportFormat, LearnSearchHit, SopDocument } from '../../../shared/types/sop';
+import { Button, Chip, Page, PageFooter, ReadOnlyProvider, SaveIndicator, TitleBar, Tooltip, type SaveState } from '../../../shared/ui';
+import type { ExportFormat, LearnSearchHit, SopDocument, Visibility } from '../../../shared/types/sop';
+import { VisibilityField } from './VisibilityField';
 import { ReviewInspector } from './ReviewInspector';
 import { SopEditor } from './SopEditor';
 import { sectionDomId, sectionSummaries } from './sopSections';
@@ -14,6 +15,14 @@ interface Props {
   warnings: readonly string[];
   /** Auto-save status shown next to the title. */
   saveState: SaveState;
+  /** Someone else's SOP: view and download only. */
+  readOnly: boolean;
+  ownerEmail: string;
+  visibility: Visibility;
+  /** Only meaningful for the owner (readOnly = false): the owner is an admin. */
+  ownerIsAdmin: boolean;
+  changingVisibility: boolean;
+  onVisibilityChange: (visibility: Visibility) => void;
   onChange: (document: SopDocument) => void;
   exporting: ExportFormat | null;
   onExport: (format: ExportFormat) => void;
@@ -21,7 +30,22 @@ interface Props {
 }
 
 /** Editor and inspector side by side; each pane scrolls on its own, so nothing is hidden at the bottom. */
-export function ReviewPage({ document, sources, warnings, saveState, onChange, exporting, onExport, onBack }: Props) {
+export function ReviewPage({
+  document,
+  sources,
+  warnings,
+  saveState,
+  readOnly,
+  ownerEmail,
+  visibility,
+  ownerIsAdmin,
+  changingVisibility,
+  onVisibilityChange,
+  onChange,
+  exporting,
+  onExport,
+  onBack,
+}: Props) {
   const editorRef = useRef<HTMLDivElement>(null);
   const busy = exporting !== null;
   const { metadata, content } = document;
@@ -41,10 +65,27 @@ export function ReviewPage({ document, sources, warnings, saveState, onChange, e
           onBack={onBack}
           backLabel={R.back}
           actions={
-            <SaveIndicator
-              state={saveState}
-              labels={{ saving: R.saveSaving, saved: R.saveSaved, unsaved: R.saveUnsaved, error: R.saveFailed }}
-            />
+            readOnly ? (
+              <Tooltip text={TEXT.visibility.viewOnlyTip(ownerEmail)} interactive={false}>
+                <Chip tone="neutral">
+                  <Eye size={12} aria-hidden="true" /> {TEXT.visibility.viewOnly}
+                </Chip>
+              </Tooltip>
+            ) : (
+              <>
+                <SaveIndicator
+                  state={saveState}
+                  labels={{ saving: R.saveSaving, saved: R.saveSaved, unsaved: R.saveUnsaved, error: R.saveFailed }}
+                />
+                <VisibilityField
+                  variant="compact"
+                  value={visibility}
+                  onChange={onVisibilityChange}
+                  ownerIsAdmin={ownerIsAdmin}
+                  disabled={changingVisibility}
+                />
+              </>
+            )
           }
         />
       }
@@ -61,7 +102,9 @@ export function ReviewPage({ document, sources, warnings, saveState, onChange, e
     >
       <div className="review">
         <div className="review__editor" ref={editorRef}>
-          <SopEditor document={document} onChange={onChange} />
+          <ReadOnlyProvider readOnly={readOnly}>
+            <SopEditor document={document} onChange={onChange} />
+          </ReadOnlyProvider>
         </div>
         <aside className="review__inspector">
           <ReviewInspector content={content} sources={sources} warnings={warnings} activeSectionId={activeSectionId} />

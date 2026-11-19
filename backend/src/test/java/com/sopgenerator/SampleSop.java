@@ -14,10 +14,11 @@ public final class SampleSop {
     public static SopDocument create() {
         LocalDate date = LocalDate.of(2026, 11, 5);
         SopMetadata meta = new SopMetadata("Reset User MFA Methods", "042", "Example Client", "1.0", date,
-                "C1-Restricted - Internal",
+                "C1 (Internal)",
                 new SopMetadata.Signatory("Owner Name", "IT Manager", date),
-                new SopMetadata.Signatory("Approver Name", "Head of IT", null),
-                List.of(new SopMetadata.Revision("1.0", date, "Initial draft", "Author Name")));
+                new SopMetadata.Signatory("Approver Name", "Head of IT", date),
+                List.of(new SopMetadata.Revision("1.0", date, "Initial draft", "Author Name")),
+                "Identity and Access", "Multifactor Authentication");
         SopContent content = new SopContent(
                 List.of("Defines how to reset multifactor authentication (MFA) methods."),
                 new SopContent.Scope(List.of("Service Desk team"), List.of("Guest accounts")),
