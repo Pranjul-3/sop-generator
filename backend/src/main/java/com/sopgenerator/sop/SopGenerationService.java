@@ -53,7 +53,8 @@ public class SopGenerationService {
         AiSopDraft draft = draftParser.parse(reply);
 
         SopMetadata metadata = metadataFactory.create(request.metadata(), draft.sopName());
-        SopDocument document = new SopDocument(metadata, draft.content());
+        // Definitions are listed A→Z (the export sorts them again, after any edits).
+        SopDocument document = new SopDocument(metadata, draft.content().withDefinitionsSorted());
         List<String> warnings = scanner.scan(draft.content());
 
         log.info("Generated SOP from {} source(s) in {} ms with {} warning(s)",

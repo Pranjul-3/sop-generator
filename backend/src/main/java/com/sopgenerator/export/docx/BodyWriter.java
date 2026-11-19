@@ -63,7 +63,8 @@ public class BodyWriter {
         if (c.definitions().isEmpty()) {
             out.bullet(NOT_APPLICABLE, 0);
         }
-        c.definitions().forEach(d -> out.bullet(d.term() + DASH, d.definition(), 0));
+        // Always A→Z in the document, even if terms were added out of order while editing.
+        SopContent.sortedByTerm(c.definitions()).forEach(d -> out.bullet(d.term() + DASH, d.definition(), 0));
 
         out.heading(SopSection.RESPONSIBILITIES.title());
         if (c.responsibilities().isEmpty()) {

@@ -1,6 +1,9 @@
 package com.sopgenerator.domain;
 
+import java.text.Collator;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The body sections of the SOP, in template order. The template's "Writing Style" section
@@ -22,6 +25,28 @@ public record SopContent(
         List<Metric> metrics,
         List<String> forms,
         List<Reference> references) {
+
+    /** A→Z by term, ignoring case and accents; definitions without a term go last. */
+    private static final Comparator<Definition> BY_TERM = Comparator
+            .comparing((Definition d) -> d.term() == null || d.term().isBlank())
+            .thenComparing(d -> d.term() == null ? "" : d.term().strip(), termCollator());
+
+    private static Collator termCollator() {
+        Collator collator = Collator.getInstance(Locale.ENGLISH);
+        collator.setStrength(Collator.SECONDARY); // "api" and "API" sort together
+        return collator;
+    }
+
+    /** The definitions A→Z by term (a new list; the original order is unchanged). */
+    public static List<Definition> sortedByTerm(List<Definition> definitions) {
+        return Lists.safe(definitions).stream().sorted(BY_TERM).toList();
+    }
+
+    /** The same content with the definitions A→Z. */
+    public SopContent withDefinitionsSorted() {
+        return new SopContent(purpose, scope, sortedByTerm(definitions), responsibilities, healthSafety, equipment,
+                training, access, timeframe, procedure, qualityControl, deviations, metrics, forms, references);
+    }
 
     public SopContent {
         purpose = Lists.safe(purpose);
