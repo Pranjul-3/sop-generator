@@ -1,5 +1,7 @@
 # SOP Generator: Windows setup (for a person or an AI assistant)
 
+> **Already installed from an older zip?** Follow [UPGRADE-WINDOWS.md](UPGRADE-WINDOWS.md) instead.
+
 This guide installs and starts the SOP Generator on a **Windows 10/11** PC. It is written so an AI
 coding assistant (for example Claude Code) can follow it step by step: every step has a command and
 a check. Run all commands in **PowerShell**. Do not change any project code to make it start; if a
